@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_paper">#FCF8FF</color>
+    <color name="brand_ink">#201F27</color>
+    <color name="brand_accent">#5144B5</color>
+    <color name="brand_dark_background">#141318</color>
+    <color name="brand_dark_accent">#C9BEFF</color>
+    <color name="brand_background">@color/brand_paper</color>
+    <color name="brand_mark_foreground">@color/brand_ink</color>
+    <color name="brand_mark_accent">@color/brand_accent</color>
+</resources>

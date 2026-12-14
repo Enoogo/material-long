@@ -1,0 +1,241 @@
+package com.enoogo.materiallong.service
+
+import android.accessibilityservice.AccessibilityService
+import android.content.Intent
+import android.os.Build
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.combine
+import com.enoogo.materiallong.App
+import com.enoogo.materiallong.domain.model.CaptureCompletion
+import com.enoogo.materiallong.domain.model.CaptureMode
+import com.enoogo.materiallong.domain.model.ManualPhase
+import com.enoogo.materiallong.engine.*
+import com.enoogo.materiallong.engine.model.MaterialLongState
+import com.enoogo.materiallong.service.capture.FrameCapturerFactory
+import com.enoogo.materiallong.platform.CaptureRegionStore
+import com.enoogo.materiallong.service.gesture.AccessibilityGestureDispatcher
+import com.enoogo.materiallong.service.gesture.AutoScrollCommandFactory
+import com.enoogo.materiallong.service.gesture.AntiFlingController
+import com.enoogo.materiallong.ui.floating.FloatingOverlayManager
+import com.enoogo.materiallong.ui.floating.RegionSelectionOverlay
+import com.enoogo.materiallong.ui.main.MainActivity
+import java.lang.ref.WeakReference
+
+class MaterialLongAccessibilityService : AccessibilityService() {
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var overlayManager: FloatingOverlayManager? = null
+    private var materialLongEngine: MaterialLongEngine? = null
+    private var frameCapturer: FrameCapturer? = null
+    private var captureJob: Job? = null
+    private var serviceBound = false
+    private var regionOverlay: RegionSelectionOverlay? = null
+    private val repository get() = App.instance.appComponent.materialLongRepository
+    /** Set in onServiceConnected; reused by both the bubble and the Quick Settings tile. */
+    private var beginAutoCapture: (() -> Unit)? = null
+
+    private var tileStart: Job? = null
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        serviceBound = true
+        instance = WeakReference(this)
+        repository.updateServiceConnected(true)
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        var overlay: FloatingOverlayManager? = null
+        val capturer = FrameCapturerFactory.create(this,
+            { overlay?.hideBeforeCapture() ?: if (overlay == null) 0L else null },
+            { withContext(Dispatchers.Main.immediate) { overlay?.showAfterCapture() } })
+        frameCapturer = capturer
+        val store = TileStore(App.instance.appComponent.draftStore.tilesDirectory, onCheckpoint = {
+            repository.checkpointDraft(it)
+            if (repository.lastPersistenceError.value != null) throw java.io.IOException("Draft checkpoint failed")
+        })
+        val engine = MaterialLongEngine(OverlapMatcher(screenDensity = resources.displayMetrics.density), AntiFlingController(AccessibilityGestureDispatcher(this)), store, capturer)
+        materialLongEngine = engine
+        beginAutoCapture = capture@{
+            if (repository.captureMode.value != CaptureMode.AUTO || repository.manualSession.value.phase != ManualPhase.IDLE) return@capture
+            if (repository.draft.value?.isSaved == false) openPreview()
+            else if (captureJob?.isActive != true) {
+                captureJob = serviceScope.launch(Dispatchers.IO) {
+                    try {
+                        if (repository.draft.value != null && !repository.discardDraft()) return@launch
+                        if (!repository.startWeaving()) return@launch
+                        val region = CaptureRegionStore.load(this@MaterialLongAccessibilityService)
+                        val command = AutoScrollCommandFactory.build(
+                            region,
+                            overlay?.controlBounds,
+                            resources.displayMetrics.density
+                        )
+                        val tiles = engine.startWeaving(
+                            scrollCommand = command,
+                            onProgress = { repository.updateProgress(it.frameCount, it.stitchedHeightPx, it.viewportHeightPx) }
+                        )
+                        if (engine.state.value == MaterialLongState.COMPLETED) repository.finishWeaving(tiles, engine.completionReason)
+                        else repository.failWeaving(engine.failureMessage ?: "capture_interrupted", tiles, engine.completionReason)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (error: Throwable) {
+                        // A failed extension or tile write must end the session, not the app.
+                        android.util.Log.e("MaterialLongCapture", "Capture session failed", error)
+                        runCatching {
+                            repository.failWeaving("capture_interrupted", emptyList(), CaptureCompletion.INTERRUPTED)
+                        }
+                    } finally {
+                        // Same exit as the proven bubble flow: retire the floating control and
+                        // hand the result to the preview.
+                        withContext(Dispatchers.Main) {
+                            overlay?.dismissOverlay()
+                            openPreview()
+                        }
+                    }
+                }
+            }
+        }
+        overlay = FloatingOverlayManager(this, wm, repository, serviceScope,
+            onStartCapture = { if (tileStart?.isActive != true) beginAutoCapture?.invoke() },
+            onStopCapture = {
+                engine.stop()
+                // Stop is an explicit "I am done": hide the floating control right away while
+                // the already-captured rows are finalized in the background.
+                overlay?.dismissOverlay()
+            },
+            onOpenPreview = { openPreview() }
+        )
+        overlayManager = overlay
+        overlay.setPreviewVisible(previewVisible)
+        serviceScope.launch {
+            combine(repository.isProjectionGranted, repository.captureMode, repository.manualSession) { granted, mode, manual ->
+                granted && mode == CaptureMode.AUTO && manual.phase == ManualPhase.IDLE
+            }.collect { granted ->
+                if (!granted && captureJob?.isActive == true) engine.stop(CaptureCompletion.PERMISSION_LOST)
+                if (granted && getSharedPreferences("overlay", MODE_PRIVATE).getBoolean("enabled", true)) overlay.show()
+                else overlay.hide()
+            }
+        }
+    }
+
+    fun openRegionEditor() {
+        if (regionOverlay?.isVisible == true) return
+        val editor = RegionSelectionOverlay(
+            this,
+            getSystemService(WINDOW_SERVICE) as WindowManager,
+            android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        ) {
+            // Confirmed or cancelled: hand the floating icon back so the next tap starts
+            // a capture instead of reopening this editor.
+            regionOverlay = null
+            if (serviceBound) overlayManager?.show()
+        }
+        regionOverlay = editor
+        editor.show()
+    }
+
+    private fun openPreview() {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra("open_draft", true)
+        }
+        try { startActivity(intent) } catch (_: RuntimeException) { /* Result remains available in the floating controls. */ }
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+
+    override fun onInterrupt() {
+        tileStart?.cancel()
+        // Feedback interruption does not unbind the service or revoke permissions.
+        materialLongEngine?.stop(CaptureCompletion.INTERRUPTED)
+        overlayManager?.hide()
+    }
+
+    private fun releaseResources() {
+        serviceBound = false
+        materialLongEngine?.stop(CaptureCompletion.PERMISSION_LOST)
+        captureJob?.cancel()
+        repository.updateServiceConnected(false)
+        overlayManager?.hide()
+        regionOverlay?.hide()
+        regionOverlay = null
+        frameCapturer?.release()
+        frameCapturer = null
+        serviceScope.cancel()
+        instance = null
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        releaseResources()
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        releaseResources()
+        super.onDestroy()
+    }
+
+    companion object {
+        private var instance: WeakReference<MaterialLongAccessibilityService>? = null
+        private var previewVisible = false
+        fun isConnected() = instance?.get()?.serviceBound == true
+        fun showControls(): Boolean {
+            val service = instance?.get() ?: return false
+            if (service.repository.captureMode.value != CaptureMode.AUTO || service.repository.manualSession.value.phase != ManualPhase.IDLE) return false
+            if (!service.repository.isProjectionGranted.value) return false
+            service.getSharedPreferences("overlay", MODE_PRIVATE).edit().putBoolean("enabled", true).apply()
+            service.overlayManager?.show()
+            return true
+        }
+        /** Opens the capture-region editor directly, without the intermediate bubble. */
+        fun openRegionEditor(): Boolean {
+            val service = instance?.get() ?: return false
+            if (!service.serviceBound) return false
+            service.overlayManager?.hide()
+            service.openRegionEditor()
+            return true
+        }
+
+        fun isOverlayVisible(): Boolean =
+            instance?.get()?.repository?.isOverlayVisible?.value == true
+
+        fun hideControls() {
+            instance?.get()?.let { service ->
+                service.getSharedPreferences("overlay", MODE_PRIVATE).edit().putBoolean("enabled", false).apply()
+                service.overlayManager?.hide()
+            }
+        }
+        fun setPreviewVisible(visible: Boolean) {
+            previewVisible = visible
+            instance?.get()?.overlayManager?.setPreviewVisible(visible)
+        }
+        fun tileReady(): Boolean {
+            val service = instance?.get() ?: return false
+            return service.serviceBound && service.captureJob?.isActive != true &&
+                service.tileStart?.isActive != true && service.regionOverlay?.isVisible != true &&
+                service.repository.captureMode.value == CaptureMode.AUTO &&
+                service.repository.manualSession.value.phase == ManualPhase.IDLE &&
+                service.repository.isProjectionGranted.value
+        }
+
+        fun startCaptureFromTile() {
+            val service = instance?.get() ?: return
+            if (!tileReady()) return
+            service.tileStart = service.serviceScope.launch {
+                // SystemUI owns the shade animation. Never inject a gesture to close it.
+                if (!showControls()) return@launch
+                // Let WindowManager position the Finish control before choosing the stroke.
+                delay(550)
+                service.tileStart = null
+                if (!tileReady() || service !== instance?.get() ||
+                    service.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked ||
+                    !service.getSystemService(android.os.PowerManager::class.java).isInteractive) return@launch
+                if (isOverlayVisible() && !previewVisible) service.beginAutoCapture?.invoke()
+            }
+        }
+
+        fun disableCurrentService(): Boolean {
+            val service = instance?.get() ?: return false
+            service.materialLongEngine?.stop()
+            return try { service.disableSelf(); true } catch (_: RuntimeException) { false }
+        }
+    }
+}

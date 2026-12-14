@@ -1,0 +1,17 @@
+// Isolate the native graphics run from the plain JVM tests' android.graphics.Rect stand-in.
+allprojects { project ->
+    project.plugins.withId('com.android.application') {
+        project.android.testOptions.unitTests.includeAndroidResources = true
+        project.android.sourceSets.test.java.setSrcDirs([project.rootProject.file('tools/render')])
+        project.dependencies.add('testImplementation', 'org.robolectric:robolectric:4.14.1')
+        project.tasks.withType(Test).configureEach {
+            maxHeapSize = '2g'
+            systemProperty 'screenshots.dir', project.layout.buildDirectory.dir('screenshots').get().asFile.absolutePath
+            def jars = project.findProperty('robolectricJars')
+            if (jars) {
+                systemProperty 'robolectric.offline', 'true'
+                systemProperty 'robolectric.dependency.dir', jars
+            }
+        }
+    }
+}
