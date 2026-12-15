@@ -44,7 +44,7 @@ import java.util.Locale
 class AboutUiReviewTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun aboutAndUpdatesRemainReachableAcrossLanguagesThemesAndLargeFonts() {
+    @Test fun aboutAndRepositoryRemainReachableAcrossLanguagesThemesAndLargeFonts() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
@@ -52,7 +52,7 @@ class AboutUiReviewTest {
         val releasePage = IntentFilter(Intent.ACTION_VIEW).apply {
             addDataScheme("https")
             addDataAuthority("github.com", null)
-            addDataPath("/gxwane/lianye/releases", PatternMatcher.PATTERN_LITERAL)
+            addDataPath("/Enoogo/material-long", PatternMatcher.PATTERN_LITERAL)
         }
         val monitor = instrumentation.addMonitor(releasePage,
             Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null), true)
@@ -90,7 +90,7 @@ class AboutUiReviewTest {
                 if (index >= 2) compose.onNodeWithTag("help-review").assertWidthIsEqualTo(320.dp)
                 val english = index % 2 == 1
                 val about = if (english) "About" else "关于"
-                val updates = if (english) "View updates" else "查看更新"
+                val updates = "GitHub · Enoogo/material-long"
                 compose.onNodeWithText(if (english) "Privacy and about" else "隐私与关于").assertDoesNotExist()
                 compose.onNodeWithText(about).performScrollTo().performClick()
                 compose.onNodeWithText(if (english) "MaterialLong" else "MaterialLong").performScrollTo().assertIsDisplayed()
@@ -98,6 +98,7 @@ class AboutUiReviewTest {
                 compose.onNodeWithText(if (english) "Open source. No ads. Images stay on your device."
                     else "开源，无广告。截图仅在本机处理。")
                     .performScrollTo().assertIsDisplayed()
+                compose.onNodeWithText("Copyright © 2026 Enoogo").performScrollTo().assertIsDisplayed()
                 compose.onNodeWithText(updates).performScrollTo().assertIsDisplayed().performClick()
                 compose.runOnIdle { assertEquals(index + 1, monitor.hits) }
                 compose.onNodeWithText(updates).assertIsDisplayed()

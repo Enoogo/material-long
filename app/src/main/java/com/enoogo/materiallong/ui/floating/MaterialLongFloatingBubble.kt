@@ -89,7 +89,7 @@ fun MaterialLongFloatingBubble(
     }
     if (capturing) {
         Surface(modifier = modifier, shape = RoundedCornerShape(20.dp),
-            color = colors.primary, contentColor = colors.onPrimary, shadowElevation = 3.dp) {
+            color = colors.primary, contentColor = colors.onPrimary) {
             Column {
                 val failure = when {
                     manualSession?.message == "temporarily_unmatched" ->

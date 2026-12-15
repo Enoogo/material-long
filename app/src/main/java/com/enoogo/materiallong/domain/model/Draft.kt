@@ -35,7 +35,7 @@ data class Draft(
     val savedSnapshot: EditSnapshot? = null
 ) {
     val width get() = tiles.firstOrNull()?.width ?: 0
-    val height get() = tiles.sumOf { it.height }
+    val height get() = tiles.lastOrNull()?.let { it.startY + it.height } ?: 0
     val bounds get() = ImageRect(0, 0, width, height)
     val edits get() = history[editIndex]
     val crop get() = edits.crop?.intersect(bounds) ?: bounds

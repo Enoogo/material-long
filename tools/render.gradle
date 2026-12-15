@@ -4,6 +4,9 @@ allprojects { project ->
         project.android.testOptions.unitTests.includeAndroidResources = true
         project.android.sourceSets.test.java.setSrcDirs([project.rootProject.file('tools/render')])
         project.dependencies.add('testImplementation', 'org.robolectric:robolectric:4.14.1')
+        project.dependencies.add('testImplementation', 'androidx.compose.ui:ui-test-junit4:1.7.6')
+        project.dependencies.add('testImplementation', 'androidx.test.ext:junit:1.2.1')
+        project.dependencies.add('testImplementation', 'androidx.test.espresso:espresso-core:3.6.1')
         project.tasks.withType(Test).configureEach {
             maxHeapSize = '2g'
             systemProperty 'screenshots.dir', project.layout.buildDirectory.dir('screenshots').get().asFile.absolutePath

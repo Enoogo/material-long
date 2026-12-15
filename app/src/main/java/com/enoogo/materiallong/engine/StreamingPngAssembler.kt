@@ -3,8 +3,6 @@ package com.enoogo.materiallong.engine
 import com.enoogo.materiallong.engine.model.TileMetadata
 import com.enoogo.materiallong.domain.model.Draft
 import com.enoogo.materiallong.domain.model.ImageRect
-import java.io.BufferedInputStream
-import java.io.FileInputStream
 import java.io.OutputStream
 import java.util.zip.CRC32
 import java.util.zip.Deflater
@@ -100,7 +98,7 @@ class StreamingPngAssembler {
             }
             startY += tile.height
             require(startY <= Int.MAX_VALUE) { "Image is too tall" }
-            if (tile.file.length() < tile.width.toLong() * tile.height * 4) {
+            if (!tile.isComplete()) {
                 throw java.io.EOFException("Tile is incomplete: ${tile.index}")
             }
         }
@@ -126,7 +124,7 @@ class StreamingPngAssembler {
         crc: CRC32,
         onProgress: (Float) -> Unit
     ) {
-        val rawRow = ByteArray(draft.width * 4)
+        val blocks by lazy { TileBlocks(draft.width) }
         val scanline = ByteArray(1 + region.width * 4)
         scanline[0] = 0x00 // Filter None
         val chunkBuffer = ByteArray(CHUNK_BUFFER_SIZE)
@@ -137,31 +135,26 @@ class StreamingPngAssembler {
             val firstY = maxOf(region.top, tile.startY)
             val lastY = minOf(region.bottom, tile.startY + tile.height)
             if (firstY >= lastY) continue
-            FileInputStream(tile.file).use { fileInput ->
-                fileInput.channel.position((firstY - tile.startY).toLong() * draft.width * 4)
-                BufferedInputStream(fileInput, 64 * 1024).use { input ->
-                    for (y in firstY until lastY) {
-                        readFullRow(input, rawRow)
-                        reorderArgbToRgba(rawRow, scanline, region.left, region.width)
-                        for (mask in draft.edits.masks) {
-                            if (y < mask.top || y >= mask.bottom) continue
-                            val left = maxOf(region.left, mask.left)
-                            val right = minOf(region.right, mask.right)
-                            for (x in left until right) {
-                                val offset = 1 + (x - region.left) * 4
-                                scanline[offset] = 0
-                                scanline[offset + 1] = 0
-                                scanline[offset + 2] = 0
-                                scanline[offset + 3] = 0xFF.toByte()
-                            }
-                        }
-                        deflater.setInput(scanline, 0, scanline.size)
-                        drainDeflater(out, deflater, chunkBuffer, crc)
-                        written++
-                        if (written % 128 == 0 || written == region.height) {
-                            onProgress(written.toFloat() / region.height * 0.99f)
-                        }
+            val decoder = if (tile.file.extension == "mlz1") blocks else null
+            tile.readRows(firstY, lastY, blocks = decoder) { y, rawRow, offset ->
+                reorderArgbToRgba(rawRow, scanline, offset + region.left * 4, region.width)
+                for (mask in draft.edits.masks) {
+                    if (y < mask.top || y >= mask.bottom) continue
+                    val left = maxOf(region.left, mask.left)
+                    val right = minOf(region.right, mask.right)
+                    for (x in left until right) {
+                        val offset = 1 + (x - region.left) * 4
+                        scanline[offset] = 0
+                        scanline[offset + 1] = 0
+                        scanline[offset + 2] = 0
+                        scanline[offset + 3] = 0xFF.toByte()
                     }
+                }
+                deflater.setInput(scanline, 0, scanline.size)
+                drainDeflater(out, deflater, chunkBuffer, crc)
+                written++
+                if (written % 128 == 0 || written == region.height) {
+                    onProgress(written.toFloat() / region.height * 0.99f)
                 }
             }
         }
@@ -170,19 +163,8 @@ class StreamingPngAssembler {
         drainDeflaterUntilFinished(out, deflater, chunkBuffer, crc)
     }
 
-    private fun readFullRow(input: BufferedInputStream, rawRow: ByteArray) {
-        var bytesRead = 0
-        while (bytesRead < rawRow.size) {
-            val count = input.read(rawRow, bytesRead, rawRow.size - bytesRead)
-            if (count < 0) {
-                throw java.io.EOFException("Unexpected end of tile file: read $bytesRead of ${rawRow.size} bytes")
-            }
-            bytesRead += count
-        }
-    }
-
-    private fun reorderArgbToRgba(raw: ByteArray, scanline: ByteArray, left: Int, width: Int) {
-        var src = left * 4
+    private fun reorderArgbToRgba(raw: ByteArray, scanline: ByteArray, offset: Int, width: Int) {
+        var src = offset
         var dst = 1
         for (x in 0 until width) {
             val a = raw[src++]

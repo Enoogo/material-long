@@ -55,13 +55,14 @@ class MaterialLongEngine(
 
         var initialFrame: PixelSlice? = null
         var prevSlice: PixelSlice? = null
+        var viewportHeight = 0
+        var viewportWidth = 0
         var isInitialFrameWritten = false
         var bottomBarHeight = 0
         var frameCount = 0
         fun reportProgress() {
-            val initial = initialFrame ?: return
-            val height = if (isInitialFrameWritten) tileStore.currentHeightPx + bottomBarHeight else initial.height
-            onProgress(CaptureProgress(frameCount, height, initial.height))
+            val height = if (isInitialFrameWritten) tileStore.currentHeightPx + bottomBarHeight else viewportHeight
+            onProgress(CaptureProgress(frameCount, height, viewportHeight))
         }
         fun finalizeContent(): List<TileMetadata> {
             if (!isInitialFrameWritten) {
@@ -110,6 +111,8 @@ class MaterialLongEngine(
                 frameCapturer.contentTopInScreen.coerceIn(0, (captured0.height - 1).coerceAtLeast(0))
             } else 0
             val matchFrame = if (topExtra > 0) captured0.crop(topExtra, captured0.height - topExtra) else captured0
+            viewportHeight = captured0.height
+            viewportWidth = captured0.width
             initialFrame = captured0
             frameWindow.add(matchFrame)
             prevSlice = matchFrame
@@ -148,7 +151,7 @@ class MaterialLongEngine(
                     }
                     break
                 }
-                if (tileStore.availableStorageBytes < minimumFreeStorageBytes) {
+                if (!tileStore.hasSpace(minimumFreeStorageBytes, viewportHeight.toLong() * viewportWidth * 4)) {
                     completionReason = CaptureCompletion.STORAGE_FULL
                     failureMessage = "storage_full"
                     _state.value = MaterialLongState.ERROR
@@ -181,6 +184,7 @@ class MaterialLongEngine(
                     consecutiveDynamicCount = consecutiveDynamicCount,
                     onInitialFrameWritten = { detectedHeight ->
                         isInitialFrameWritten = true
+                        initialFrame = null
                         bottomBarHeight = detectedHeight
                     },
                     onCountersUpdated = { statCount, dynCount, lastSad ->
@@ -234,8 +238,8 @@ class MaterialLongEngine(
                 tileStore.appendStrip(bottomStrip)
                 tiles = tileStore.finalizeTiles()
             }
-            Log.i(TAG, "Full-height=$fullHeight tiles=${tiles.joinToString { it.height.toString() }}")
-            onProgress(CaptureProgress(frameCount, tiles.sumOf { it.height }, captured0.height))
+            Log.i(TAG, "Full-height=$fullHeight tiles=${tiles.size}")
+            onProgress(CaptureProgress(frameCount, tiles.sumOf { it.height }, viewportHeight))
             Log.i(TAG, "Weaving finalized: state=${_state.value}, hasStitchedAny=$hasStitchedAny, tileCount=${tiles.size}")
             com.enoogo.materiallong.platform.MaterialLongLogStore.completionWithSad(completionReason, frameCount, tiles.sumOf { it.height }, lastMatchSad)
             return tiles
@@ -252,7 +256,8 @@ class MaterialLongEngine(
             if (completionReason == CaptureCompletion.USER_STOPPED) _state.value = MaterialLongState.COMPLETED
             // A cancelled service must still close and commit valid image rows before releasing capture.
             return withContext(NonCancellable) {
-                runCatching { finalizeContent() }.getOrElse { tileStore.salvageTiles() }
+                if (e is IOException) tileStore.salvageTiles()
+                else runCatching { finalizeContent() }.getOrElse { tileStore.salvageTiles() }
             }
         } finally {
             runCatching { frameCapturer.releaseSession() }
@@ -283,6 +288,7 @@ class MaterialLongEngine(
         var bottomBarHeight = 0
         var frameCount = 0
         var viewportHeight = 0
+        var viewportWidth = 0
         var unmatchedActive = false
         fun mergeChanges(existing: BooleanArray?, observed: BooleanArray): BooleanArray {
             if (existing != null) for (index in observed.indices)
@@ -381,7 +387,9 @@ class MaterialLongEngine(
                                     anchorChanges = mergeChanges(priorInitialRaw?.let { analyzer.changedRegions(it, raw) },
                                         analyzer.changedRegions(raw, clean.frame))
                                     handledRaw = raw
+                                    viewportWidth = clean.frame.width
                                     viewportHeight = clean.frame.height
+                                    initialRaw = null
                                     frameCount = 1
                                     reportProgress()
                                 } else initialStableSamples = 0
@@ -397,7 +405,7 @@ class MaterialLongEngine(
             while (anchor != null && frameCount < maxFrames && !isStopRequested) {
                 delay(MANUAL_SAMPLE_INTERVAL_MS)
                 if (isStopRequested) break
-                if (tileStore.availableStorageBytes < minimumFreeStorageBytes) {
+                if (!tileStore.hasSpace(minimumFreeStorageBytes, viewportHeight.toLong() * viewportWidth * 4)) {
                     fail(CaptureCompletion.STORAGE_FULL)
                     break
                 }
@@ -667,10 +675,8 @@ class MaterialLongEngine(
         if (prevSlice.width != nextSlice.width || prevSlice.height != nextSlice.height)
             return FrameStepResult.Error(CaptureCompletion.ALIGNMENT_FAILED)
         _state.value = MaterialLongState.WEAVING
+        if (frameWindow.size == 3) frameWindow.removeAt(0)
         frameWindow.add(nextSlice)
-        if (frameWindow.size > 3) {
-            frameWindow.removeAt(0)
-        }
 
         fun fallbackMask() = if (frameWindow.size == 3) {
             varianceMaskEngine.computeRowMask(frameWindow[0], frameWindow[1], frameWindow[2])
@@ -689,7 +695,10 @@ class MaterialLongEngine(
             expectedDeltaY = expectedDeltaY
         )
 
-        if (matchResult.isDynamicScene && !isStopRequested) {
+        // A stale screenshot or a loading page can look exactly like the bottom.
+        // Re-sample against the accepted anchor before attempting another drag.
+        if ((matchResult.isDynamicScene || matchResult.isDeformedMatch ||
+                (matchResult.isBottomReached && hasStitchedAny)) && !isStopRequested) {
             // Re-sample after bounce without injecting another gesture. Keep
             // the previous accepted anchor until the replacement is verified.
             delay(380)
@@ -708,11 +717,11 @@ class MaterialLongEngine(
 
         if (matchResult.isSecureBlocked) return FrameStepResult.Error(CaptureCompletion.SECURE_BLOCKED)
 
-        val newStatCount = if (matchResult.isStationary) consecutiveStationaryCount + 1 else 0
+        val newStatCount = if (matchResult.isStationary && !matchResult.isDeformedMatch) consecutiveStationaryCount + 1 else 0
         val newDynCount = if (matchResult.isDynamicScene) consecutiveDynamicCount + 1 else 0
         onCountersUpdated(newStatCount, newDynCount, matchResult.sadScore)
 
-        if (matchResult.isDynamicScene) return FrameStepResult.Error(CaptureCompletion.ALIGNMENT_FAILED)
+        if (matchResult.isDynamicScene || matchResult.isDeformedMatch) return FrameStepResult.Error(CaptureCompletion.ALIGNMENT_FAILED)
 
         var currentBottomBarH = bottomBarHeight
         if (matchResult.deltaY > 0 && !isInitialFrameWritten && initialFrame != null) {
@@ -730,21 +739,13 @@ class MaterialLongEngine(
             Log.i(TAG, "Initial frame written with bodyHeight=$bodyHeight, bottomBarHeight=$currentBottomBarH")
         }
 
-        // A deformed match (stationary but high residual) must NOT count toward the bottom
-        // decision: it means the capture-timing alignment failed for this frame, not that the
-        // page stopped. Reset the consecutive-stationary counter so the engine retries the
-        // scroll instead of terminating at frame 1.
-        val isDeformed = matchResult.isDeformedMatch
-        val effStatCount = if (isDeformed) 0 else newStatCount
-
-        // Bottom reached requires either a truly clean stationary match (SAD <= 4.0) OR
-        // two consecutive clean stationary frames. A single deformed stationary frame is
-        // neither and must not terminate the capture.
-        val isBottom = matchResult.isBottomReached || effStatCount >= 2
+        // Confirm with another controlled drag after a pause (e.g. lazy loading).
+        val isBottom = newStatCount >= 2
+        if (newStatCount == 1 && !isStopRequested) delay(500)
         com.enoogo.materiallong.platform.MaterialLongLogStore.log(
             "D", TAG,
-            "frame=$frameIndex decision isBottom=$isBottom (bottom=${matchResult.isBottomReached}, stat=$effStatCount/${consecutiveStationaryCount}+1" +
-                (if (isDeformed) " deformed" else "") + ") " +
+            "frame=$frameIndex decision isBottom=$isBottom (bottom=${matchResult.isBottomReached}, stat=$newStatCount/${consecutiveStationaryCount}+1" +
+                ") " +
                 "deltaY=${matchResult.deltaY} expected=$expectedDeltaY sad=${matchResult.sadScore} initialWritten=$isInitialFrameWritten hasStitched=$hasStitchedAny"
         )
 

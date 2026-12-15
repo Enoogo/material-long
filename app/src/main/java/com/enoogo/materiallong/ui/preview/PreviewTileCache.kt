@@ -3,7 +3,9 @@ package com.enoogo.materiallong.ui.preview
 import android.graphics.Bitmap
 import com.enoogo.materiallong.domain.model.Draft
 import com.enoogo.materiallong.domain.model.ImageRect
-import java.io.RandomAccessFile
+import com.enoogo.materiallong.engine.TileBlocks
+import com.enoogo.materiallong.engine.model.TileMetadata
+import com.enoogo.materiallong.engine.readRows
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -14,6 +16,8 @@ internal class PreviewTileCache(private val budget: Int = 32 * 1024 * 1024) {
     private data class Key(val file: String, val top: Int, val bottom: Int, val left: Int, val right: Int, val sample: Int)
     private val cache = LinkedHashMap<Key, Bitmap>(16, 0.75f, true)
     private var bytes = 0
+    private var blockWidth = 0
+    private var blocks: TileBlocks? = null
 
     @Synchronized
     fun visible(draft: Draft, top: Float, bottom: Float, pixelScale: Float, checkCancelled: () -> Unit = {}): List<PreviewChunk> {
@@ -22,60 +26,68 @@ internal class PreviewTileCache(private val budget: Int = 32 * 1024 * 1024) {
         val crop = draft.crop
         var sample = 1
         val sourceHeight = maxOf(0f, bottom - top)
-        while (sample * pixelScale < 0.75f ||
+        while (sample < (1 shl 29) && (sample * pixelScale < 0.75f ||
             crop.width.toLong() / sample * (512 / sample + 1) * 4 > budget / 4 ||
-            crop.width.toDouble() / sample * (sourceHeight / sample + 1) * 4 > budget / 2) {
+            crop.width.toDouble() / sample * (sourceHeight / sample + 1) * 4 > budget / 2)) {
             sample *= 2
         }
         val visibleTop = floor(top).toInt().coerceAtLeast(crop.top)
         val visibleBottom = ceil(bottom).toInt().coerceAtMost(crop.bottom)
         val result = mutableListOf<PreviewChunk>()
-        for (tile in draft.tiles) {
-            if (tile.startY >= visibleBottom || tile.startY + tile.height <= visibleTop) continue
-            var chunkTop = tile.startY + ((maxOf(visibleTop, tile.startY) - tile.startY) / 512) * 512
-            while (chunkTop < minOf(tile.startY + tile.height, visibleBottom)) {
-                checkCancelled()
-                val chunkBottom = minOf(tile.startY + tile.height, chunkTop + 512, crop.bottom)
-                val start = maxOf(chunkTop, crop.top)
-                val key = Key(tile.file.absolutePath, start, chunkBottom, crop.left, crop.right, sample)
-                val bitmap = cache[key] ?: decode(tile.file.absolutePath, tile.width, tile.startY, key, checkCancelled).also {
-                    while (bytes + it.allocationByteCount > budget && cache.isNotEmpty()) {
-                        val oldest = cache.entries.iterator()
-                        bytes -= oldest.next().value.allocationByteCount
-                        oldest.remove()
-                    }
-                    cache[key] = it
-                    bytes += it.allocationByteCount
-                }
-                result.add(PreviewChunk(ImageRect(crop.left, start, crop.right, chunkBottom), bitmap))
-                chunkTop += 512
+        var cursor = visibleTop
+        // At overview scale one output row may span many tiles. Jump directly
+        // to the tile containing the next sample instead of decoding all tiles.
+        while (cursor < visibleBottom) {
+            checkCancelled()
+            val index = draft.tiles.binarySearchBy(cursor) { it.startY }
+            val tile = draft.tiles[if (index >= 0) index else -index - 2]
+            val start: Int
+            val chunkBottom: Int
+            if (sample > 512) {
+                start = cursor
+                chunkBottom = minOf(cursor.toLong() + sample, crop.bottom.toLong()).toInt()
+            } else {
+                val chunkTop = tile.startY + ((cursor - tile.startY) / 512) * 512
+                chunkBottom = minOf(tile.startY + tile.height, chunkTop + 512, crop.bottom)
+                start = maxOf(chunkTop, crop.top)
             }
+            val key = Key(tile.file.absolutePath, start, chunkBottom, crop.left, crop.right, sample)
+            val bitmap = cache[key] ?: decode(tile, key, checkCancelled).also {
+                while (bytes + it.allocationByteCount > budget && cache.isNotEmpty()) {
+                    val oldest = cache.entries.iterator()
+                    bytes -= oldest.next().value.allocationByteCount
+                    oldest.remove()
+                }
+                cache[key] = it
+                bytes += it.allocationByteCount
+            }
+            result.add(PreviewChunk(ImageRect(crop.left, start, crop.right, chunkBottom), bitmap))
+            cursor = chunkBottom
         }
         return result
     }
 
-    private fun decode(path: String, sourceWidth: Int, tileTop: Int, key: Key, checkCancelled: () -> Unit): Bitmap {
+    private fun decode(tile: TileMetadata, key: Key, checkCancelled: () -> Unit): Bitmap {
         val width = (key.right - key.left + key.sample - 1) / key.sample
         val height = (key.bottom - key.top + key.sample - 1) / key.sample
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         try {
-            val row = ByteArray((key.right - key.left) * 4)
-            val pixels = IntArray(width)
-            RandomAccessFile(path, "r").use { file ->
-                for (y in 0 until height) {
-                    checkCancelled()
-                    val sourceY = minOf(key.bottom - 1, key.top + y * key.sample)
-                    file.seek(((sourceY - tileTop).toLong() * sourceWidth + key.left) * 4)
-                    file.readFully(row)
-                    for (x in 0 until width) {
-                        val offset = x * key.sample * 4
-                        pixels[x] = ((row[offset].toInt() and 255) shl 24) or
-                            ((row[offset + 1].toInt() and 255) shl 16) or
-                            ((row[offset + 2].toInt() and 255) shl 8) or (row[offset + 3].toInt() and 255)
-                    }
-                    bitmap.setPixels(pixels, 0, width, 0, y, width, 1)
+            val pixels = IntArray(width * height)
+            if (tile.file.extension == "mlz1" && blockWidth != tile.width) {
+                blocks = TileBlocks(tile.width)
+                blockWidth = tile.width
+            }
+            tile.readRows(key.top, minOf(key.bottom, tile.startY + tile.height), key.sample, blocks) { sourceY, row, base ->
+                checkCancelled()
+                val y = (sourceY - key.top) / key.sample
+                for (x in 0 until width) {
+                    val offset = base + (key.left + x * key.sample) * 4
+                    pixels[y * width + x] = ((row[offset].toInt() and 255) shl 24) or
+                        ((row[offset + 1].toInt() and 255) shl 16) or
+                        ((row[offset + 2].toInt() and 255) shl 8) or (row[offset + 3].toInt() and 255)
                 }
             }
+            bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
             return bitmap
         } catch (error: Exception) {
             bitmap.recycle()

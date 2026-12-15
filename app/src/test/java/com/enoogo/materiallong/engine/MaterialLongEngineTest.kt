@@ -104,7 +104,7 @@ class MaterialLongEngineTest {
         val frame1 = extractSlice(basePattern, 50, height)
         val frame2 = extractSlice(basePattern, 50, height) // Identical frame (0 shift) -> isBottomReached
 
-        val capturer = FakeFrameCapturer(listOf(frame0, frame1, frame2))
+        val capturer = FakeFrameCapturer(listOf(frame0, frame1, frame2, frame2, frame2, frame2))
         val engine = MaterialLongEngine(overlapMatcher, antiFlingController, tileStore, capturer)
 
         val tiles = engine.startWeaving(maxFrames = 10)
@@ -120,7 +120,7 @@ class MaterialLongEngineTest {
         val frame1 = extractSlice(basePattern, 0, height) // Stationary frame 1
         val frame2 = extractSlice(basePattern, 0, height) // Stationary frame 2
 
-        val capturer = FakeFrameCapturer(listOf(frame0, frame1, frame2))
+        val capturer = FakeFrameCapturer(listOf(frame0, frame1, frame2, frame2, frame2, frame2))
         val engine = MaterialLongEngine(overlapMatcher, antiFlingController, tileStore, capturer)
 
         val tiles = engine.startWeaving(maxFrames = 10)

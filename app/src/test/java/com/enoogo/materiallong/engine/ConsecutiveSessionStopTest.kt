@@ -1,6 +1,6 @@
 package com.enoogo.materiallong.engine
 
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -65,7 +65,7 @@ class ConsecutiveSessionStopTest {
     }
 
     @Test
-    fun `second session must not stop early while the page can still scroll`() = runBlocking {
+    fun `second session must not stop early while the page can still scroll`() = runTest {
         val pageHeight = HEIGHT + 4000
         val page1 = PageFrameCapturer(offset = 0, maxOffset = pageHeight - HEIGHT)
         val dispatcher = ScrollingGestureDispatcher { deltaY -> page1.scroll(deltaY) }
@@ -99,7 +99,7 @@ class ConsecutiveSessionStopTest {
     }
 
     @Test
-    fun `reused engine state must not cause early stop on second run`() = runBlocking {
+    fun `reused engine state must not cause early stop on second run`() = runTest {
         val pageHeight = HEIGHT + 4000
         val page1 = PageFrameCapturer(offset = 0, maxOffset = pageHeight - HEIGHT)
         val dispatcher = ScrollingGestureDispatcher { deltaY -> page1.scroll(deltaY) }

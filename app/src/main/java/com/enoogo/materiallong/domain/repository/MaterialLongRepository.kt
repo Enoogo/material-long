@@ -198,9 +198,10 @@ class MaterialLongRepository(private val draftStore: DraftStore? = null) {
         }
     }
 
-    fun discardDraft(): Boolean {
+    fun discardDraft(expectedId: String? = null): Boolean {
         synchronized(persistenceLock) {
             synchronized(this) {
+                if (expectedId != null && (_draft.value?.id != expectedId || _weavingState.value is WeavingState.Weaving)) return false
                 check(_weavingState.value !is WeavingState.Weaving) { "Stop capture before discarding its draft" }
                 isDiscarding = true
             }

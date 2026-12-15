@@ -41,7 +41,9 @@ class AccessibilityFrameCapturer(
 
     override suspend fun captureFrame(): PixelSlice? {
         try {
-            if (onPreCapture?.let { it() == null } == true) {
+            // A busy compositor can miss a frame fence. Retry the hide operation
+            // without scrolling again, and never accept a frame with the control visible.
+            if (onPreCapture?.let { it() == null && it() == null } == true) {
                 failureReason = CaptureCompletion.INTERRUPTED
                 return null
             }
@@ -115,10 +117,11 @@ class AccessibilityFrameCapturer(
                 CaptureSpan.BAND, CaptureSpan.FIRST -> bandBottom
             }
             val h = bottom - top
-            val pixels = IntArray(w * h)
+            val width = right - left
+            val pixels = IntArray(width * h)
             softBitmap = hwBitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return null
-            softBitmap.getPixels(pixels, 0, w, 0, top, w, h)
-            PixelSlice(pixels, right - left, h, stride = w, offset = left)
+            softBitmap.getPixels(pixels, 0, width, left, top, width, h)
+            PixelSlice(pixels, width, h)
         } catch (t: Throwable) {
             null
         } finally {

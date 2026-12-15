@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -90,8 +92,6 @@ import com.enoogo.materiallong.domain.model.ImageRect
 import com.enoogo.materiallong.engine.export.MediaExportManager
 
 import com.enoogo.materiallong.ui.common.uiText
-import com.enoogo.materiallong.ui.common.MaterialLongPrimaryButton
-import com.enoogo.materiallong.ui.common.MaterialLongToolAction
 import kotlin.math.roundToInt
 
 private enum class EditTool { VIEW, CROP }
@@ -117,7 +117,7 @@ fun ScrollPreviewScreen(
     onSaveClick: (Boolean) -> Unit,
     onShareClick: (Boolean) -> Unit,
     onBackClick: () -> Unit,
-    onDoneClick: () -> Unit,
+    onDiscardClick: () -> Unit,
     modifier: Modifier = Modifier,
     isExporting: Boolean = false,
     exportProgress: Float = 0f,
@@ -130,7 +130,7 @@ fun ScrollPreviewScreen(
     var selection by rememberSaveable(draft.id, stateSaver = SelectionSaver) { mutableStateOf<ImageRect?>(null) }
     var history by rememberSaveable(draft.id, stateSaver = CropHistorySaver) { mutableStateOf(CropHistory(listOf(crop))) }
     var offsetY by rememberSaveable(draft.id) { mutableFloatStateOf(maxOf(crop.top.toFloat(), draft.viewOffsetY)) }
-    var zoom by rememberSaveable(draft.id) { mutableFloatStateOf(draft.viewScale.coerceIn(.01f, 8f)) }
+    var zoom by rememberSaveable(draft.id) { mutableFloatStateOf(draft.viewScale.coerceIn(Float.MIN_VALUE, 8f)) }
     var panX by rememberSaveable(draft.id) { mutableFloatStateOf(0f) }
     var cropOffset by rememberSaveable(draft.id) { mutableFloatStateOf(crop.top.toFloat()) }
     var cropOverview by rememberSaveable(draft.id) { mutableStateOf(false) }
@@ -151,7 +151,21 @@ fun ScrollPreviewScreen(
     val viewportCallback by rememberUpdatedState(onViewportChange)
     val currentOffset by rememberUpdatedState(offsetY)
     val currentZoom by rememberUpdatedState(zoom)
-    // Retain the original API and export identity handling. Very tall images split automatically.
+    var confirmDiscard by rememberSaveable(draft.id) { mutableStateOf(false) }
+    if (confirmDiscard) AlertDialog(
+        onDismissRequest = { confirmDiscard = false },
+        title = { Text(uiText("放弃这张截图？", "Discard this capture?")) },
+        text = { Text(uiText("当前草稿将被删除，已保存到相册的图片不受影响。",
+            "This deletes the draft. Pictures saved to your gallery will stay there.")) },
+        dismissButton = {
+            TextButton(onClick = { confirmDiscard = false }) { Text(uiText("取消", "Cancel")) }
+        },
+        confirmButton = {
+            TextButton(enabled = !isExporting, onClick = { confirmDiscard = false; onDiscardClick() }) {
+                Text(uiText("确认放弃", "Discard draft"), color = MaterialTheme.colorScheme.error)
+            }
+        }
+    )
     val split = crop.height > MediaExportManager.PAGINATION_THRESHOLD_PX
 
     fun cancelCrop() { tool = EditTool.VIEW; selection = null }
@@ -196,21 +210,29 @@ fun ScrollPreviewScreen(
                 if (editing) Button(onClick = ::commitCrop, enabled = !isExporting, modifier = Modifier.heightIn(min = 44.dp),
                     shape = MaterialTheme.shapes.small) {
                     Text(uiText("应用", "Apply"))
-                } else Box {
-                    TextButton(onClick = { viewMenu = true }, enabled = !isExporting, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(uiText("查看", "View"), style = MaterialTheme.typography.bodyMedium)
-                        Spacer(Modifier.width(4.dp))
-                        Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(16.dp))
+                } else {
+                    IconButton(onClick = ::startCrop, enabled = !isExporting) {
+                        Icon(painterResource(R.drawable.ic_action_crop), uiText("裁剪", "Crop"))
                     }
-                    DropdownMenu(expanded = viewMenu, onDismissRequest = { viewMenu = false },
-                        containerColor = MaterialTheme.colorScheme.background, shape = MaterialTheme.shapes.medium) {
-                        fun choose(action: () -> Unit) { viewMenu = false; action() }
-                        DropdownMenuItem(text = { Text(uiText("适合宽度", "Fit width"), style = MaterialTheme.typography.bodyMedium) }, onClick = { choose { zoom = 1f; panX = 0f } })
-                        DropdownMenuItem(text = { Text(uiText("查看全图", "Show whole image"), style = MaterialTheme.typography.bodyMedium) }, onClick = { choose { zoom = fullZoom; offsetY = crop.top.toFloat(); panX = 0f } })
-                        DropdownMenuItem(text = { Text(uiText("放大", "Zoom in"), style = MaterialTheme.typography.bodyMedium) }, onClick = { choose { zoom = (zoom * 1.5f).coerceAtMost(8f) } })
-                        DropdownMenuItem(text = { Text(uiText("缩小", "Zoom out"), style = MaterialTheme.typography.bodyMedium) }, onClick = { choose { zoom = (zoom / 1.5f).coerceAtLeast(fullZoom) } })
-                        DropdownMenuItem(text = { Text(uiText("顶部", "Top"), style = MaterialTheme.typography.bodyMedium) }, onClick = { choose { offsetY = crop.top.toFloat() } })
-                        DropdownMenuItem(text = { Text(uiText("底部", "Bottom"), style = MaterialTheme.typography.bodyMedium) }, onClick = { choose { offsetY = PreviewGeometry.maxOffset(crop, usableHeight, scale) } })
+                    IconButton(onClick = { onShareClick(split) }, enabled = !isExporting) {
+                        Icon(painterResource(R.drawable.ic_action_share), uiText("分享", "Share"))
+                    }
+                    Box {
+                        TextButton(onClick = { viewMenu = true }, enabled = !isExporting, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(uiText("查看", "View"), style = MaterialTheme.typography.bodyMedium)
+                            Spacer(Modifier.width(4.dp))
+                            Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(16.dp))
+                        }
+                        DropdownMenu(expanded = viewMenu, onDismissRequest = { viewMenu = false },
+                            containerColor = MaterialTheme.colorScheme.background, shape = MaterialTheme.shapes.medium) {
+                            fun choose(action: () -> Unit) { viewMenu = false; action() }
+                            DropdownMenuItem(text = { Text(uiText("适合宽度", "Fit width"), style = MaterialTheme.typography.bodyMedium) }, onClick = { choose { zoom = 1f; panX = 0f } })
+                            DropdownMenuItem(text = { Text(uiText("查看全图", "Show whole image"), style = MaterialTheme.typography.bodyMedium) }, onClick = { choose { zoom = fullZoom; offsetY = crop.top.toFloat(); panX = 0f } })
+                            DropdownMenuItem(text = { Text(uiText("放大", "Zoom in"), style = MaterialTheme.typography.bodyMedium) }, onClick = { choose { zoom = (zoom * 1.5f).coerceAtMost(8f) } })
+                            DropdownMenuItem(text = { Text(uiText("缩小", "Zoom out"), style = MaterialTheme.typography.bodyMedium) }, onClick = { choose { zoom = (zoom / 1.5f).coerceAtLeast(fullZoom) } })
+                            DropdownMenuItem(text = { Text(uiText("顶部", "Top"), style = MaterialTheme.typography.bodyMedium) }, onClick = { choose { offsetY = crop.top.toFloat() } })
+                            DropdownMenuItem(text = { Text(uiText("底部", "Bottom"), style = MaterialTheme.typography.bodyMedium) }, onClick = { choose { offsetY = PreviewGeometry.maxOffset(crop, usableHeight, scale) } })
+                        }
                     }
                 }
             }
@@ -245,19 +267,26 @@ fun ScrollPreviewScreen(
                             }
                         } else {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                MaterialLongToolAction(uiText("裁剪", "Crop"), R.drawable.ic_action_crop, ::startCrop, !isExporting)
-                                MaterialLongPrimaryButton(onClick = { onSaveClick(split) }, enabled = !isExporting && !draft.isSaved,
-                                    modifier = Modifier.weight(1f)) {
-                                    if (!isExporting && !draft.isSaved) {
-                                        Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(18.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                    }
-                                    Text(if (isExporting) uiText("处理中", "Processing") + " ${(exportProgress.coerceIn(0f, 1f) * 100).roundToInt()}%"
-                                        else if (draft.isSaved) uiText("已保存", "Saved") else uiText("保存", "Save"))
+                                val action = Modifier.weight(1f).height(56.dp)
+                                val padding = PaddingValues(horizontal = 6.dp)
+                                Button(onClick = { onSaveClick(split) }, enabled = !isExporting && !draft.isSaved,
+                                    modifier = action, contentPadding = padding) {
+                                    Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(20.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(if (draft.isSaved) uiText("已保存", "Saved") else uiText("保存", "Save"))
                                 }
-                                MaterialLongToolAction(uiText("分享", "Share"), R.drawable.ic_action_share, { onShareClick(split) }, !isExporting)
+                                FilledTonalButton(onClick = { confirmDiscard = true }, enabled = !isExporting,
+                                    modifier = action, contentPadding = padding) {
+                                    Icon(painterResource(R.drawable.ic_delete), null, Modifier.size(20.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(uiText("放弃", "Discard"))
+                                }
                             }
-                            if (isExporting) LinearProgressIndicator(progress = { exportProgress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                            if (isExporting) {
+                                Text(uiText("处理中", "Processing") + " ${(exportProgress.coerceIn(0f, 1f) * 100).roundToInt()}%",
+                                    style = MaterialTheme.typography.labelMedium)
+                                LinearProgressIndicator(progress = { exportProgress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                            }
                             if (split) Text(uiText("这张长图较大，将分为多张图片导出。", "This large capture will be exported as multiple images."),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             exportMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -271,7 +300,8 @@ fun ScrollPreviewScreen(
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             if (!editing) {
-                Text(if (draft.isSaved) uiText("已保存", "Saved") else uiText("未保存", "Unsaved"),
+                Text((if (draft.isSaved) uiText("已保存", "Saved") else uiText("未保存", "Unsaved")) +
+                    " · ${crop.width} × ${crop.height} px",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 20.dp).padding(top = 2.dp, bottom = 10.dp))
                 completionNotice(draft.completion)?.let {
@@ -329,7 +359,7 @@ private fun PreviewViewport(
         if (viewport.height == 0 || inspection) return@produceState
         value = withContext(Dispatchers.IO) {
             val context = currentCoroutineContext()
-            runCatching { cache.visible(displayDraft, offsetY, offsetY + contentHeight / scale.coerceAtLeast(.0001f), scale) { context.ensureActive() } }
+            runCatching { cache.visible(displayDraft, offsetY, offsetY + contentHeight / scale.coerceAtLeast(Float.MIN_VALUE), scale) { context.ensureActive() } }
         }
     }
     val latestY by rememberUpdatedState(offsetY)
@@ -402,7 +432,7 @@ private fun PreviewViewport(
             .pointerInput(draft.id, bounds, enabled, viewport, editing) {
                 if (!enabled || viewport.width == 0) return@pointerInput
                 detectTransformGestures { center, pan, gestureZoom, _ ->
-                    updateZoom(center, if (editing) latestZoom else (latestZoom * gestureZoom).coerceIn(minZoom.coerceAtLeast(.001f), 8f), pan)
+                    updateZoom(center, if (editing) latestZoom else (latestZoom * gestureZoom).coerceIn(minZoom, 8f), pan)
                 }
             }
             .pointerInput(draft.id, bounds, enabled, viewport, editing) {

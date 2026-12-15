@@ -25,17 +25,17 @@ class MediaExportManagerPlatformTest {
     private val resolver get() = context.contentResolver
 
     @Test
-    fun gallerySplitHasTwoReadableImagesAndEverySourceRowInOrder() {
+    fun galleryHasOneTallImageWithEverySourceRowInOrder() {
         val source = createDraft(width = 48, heights = listOf(20_000, 10_001))
         val created = mutableListOf<Uri>()
         try {
             val progress = mutableListOf<Float>()
-            created.addAll(MediaExportManager(resolver).saveDraftToGallery(source, split = true, onProgress = progress::add))
-            assertEquals(2, created.size)
+            created.addAll(MediaExportManager(resolver).saveDraftToGallery(source, split = false, onProgress = progress::add))
+            assertEquals(1, created.size)
             assertEquals(1f, progress.last(), 0f)
             assertTrue(progress.zipWithNext().all { (a, b) -> a <= b })
             var sourceY = 0
-            created.forEachIndexed { index, uri ->
+            created.forEach { uri ->
                 assertEquals("image/png", resolver.getType(uri))
                 resolver.query(uri, arrayOf(MediaStore.Images.Media.IS_PENDING), null, null, null)!!.use { cursor ->
                     assertTrue(cursor.moveToFirst())
@@ -43,7 +43,7 @@ class MediaExportManagerPlatformTest {
                 }
                 decode(uri).useBitmap { image ->
                     assertEquals(48, image.width)
-                    assertEquals(if (index == 0) 30_000 else 1, image.height)
+                    assertEquals(30_001, image.height)
                     checkPixels(image, source, sourceY)
                     sourceY += image.height
                 }
@@ -56,7 +56,7 @@ class MediaExportManagerPlatformTest {
     }
 
     @Test
-    fun fileProviderSharesAllSplitPartsAndDoesNotInsertGalleryRows() {
+    fun fileProviderSharesOneTallImageAndDoesNotInsertGalleryRows() {
         val original = createDraft(width = 48, heights = listOf(19_000, 11_009))
         val edited = original.edit(EditSnapshot(
             crop = ImageRect(4, 3, 44, 30_004),
@@ -66,27 +66,27 @@ class MediaExportManagerPlatformTest {
         try {
             val galleryBefore = ownGalleryRows()
             val manager = MediaExportManager(resolver)
-            created.addAll(manager.shareDraft(context, edited, split = true))
-            assertEquals(2, created.size)
+            created.addAll(manager.shareDraft(context, edited, split = false))
+            assertEquals(1, created.size)
             assertEquals(galleryBefore, ownGalleryRows())
             var sourceY = edited.crop.top
-            created.forEachIndexed { index, uri ->
+            created.forEach { uri ->
                 assertEquals("${context.packageName}.files", uri.authority)
                 assertEquals("image/png", resolver.getType(uri))
                 decode(uri).useBitmap { image ->
                     assertEquals(40, image.width)
-                    assertEquals(if (index == 0) 30_000 else 1, image.height)
+                    assertEquals(30_001, image.height)
                     checkPixels(image, edited, sourceY)
                     sourceY += image.height
                 }
             }
             assertEquals(edited.crop.bottom, sourceY)
             val intent = manager.createShareIntent(created)
-            assertEquals(Intent.ACTION_SEND_MULTIPLE, intent.action)
+            assertEquals(Intent.ACTION_SEND, intent.action)
             assertEquals("image/png", intent.type)
             @Suppress("DEPRECATION")
-            val streams = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
-            assertEquals(created, streams)
+            val stream = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+            assertEquals(created.single(), stream)
             assertEquals(created.size, intent.clipData!!.itemCount)
             created.forEachIndexed { index, uri -> assertEquals(uri, intent.clipData!!.getItemAt(index).uri) }
             assertTrue(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)

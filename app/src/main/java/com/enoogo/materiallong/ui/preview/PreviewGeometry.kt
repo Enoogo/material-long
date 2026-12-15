@@ -15,7 +15,7 @@ internal object PreviewGeometry {
     }
 
     fun maxOffset(bounds: ImageRect, viewportHeight: Float, pixelScale: Float): Float =
-        maxOf(bounds.top.toFloat(), bounds.bottom - viewportHeight / pixelScale.coerceAtLeast(0.0001f))
+        maxOf(bounds.top.toFloat(), bounds.bottom - viewportHeight / pixelScale.coerceAtLeast(Float.MIN_VALUE))
 
     fun clampOffset(offset: Float, bounds: ImageRect, viewportHeight: Float, pixelScale: Float) =
         offset.coerceIn(bounds.top.toFloat(), maxOffset(bounds, viewportHeight, pixelScale))

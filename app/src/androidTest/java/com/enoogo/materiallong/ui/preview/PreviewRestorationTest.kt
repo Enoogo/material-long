@@ -44,7 +44,7 @@ class PreviewRestorationTest {
                     MaterialLongTheme {
                         ScrollPreviewScreen(
                             draft = draft, onDraftChange = { edits++ }, onSaveClick = { saveSplit = it },
-                            onShareClick = {}, onBackClick = {}, onDoneClick = {}, onViewportChange = { _, _ -> }
+                            onShareClick = {}, onBackClick = {}, onDiscardClick = {}, onViewportChange = { _, _ -> }
                         )
                     }
                 }
@@ -52,7 +52,7 @@ class PreviewRestorationTest {
             waitForImage()
             compose.onNodeWithText("Redact").assertDoesNotExist()
             compose.onNodeWithText("Done").assertDoesNotExist()
-            compose.onNodeWithText("Crop").performClick()
+            compose.onNodeWithContentDescription("Crop").performClick()
             compose.onNodeWithContentDescription("Top left crop corner").performTouchInput {
                 swipe(center, center + Offset(48f, 72f), durationMillis = 400)
             }
@@ -64,7 +64,30 @@ class PreviewRestorationTest {
             compose.onNodeWithText("Cancel").performClick()
             assertEquals(0, edits)
             compose.onNodeWithText("Save").performClick()
-            assertEquals(true, saveSplit)
+            assertEquals(false, saveSplit)
+        }
+    }
+
+    @Test
+    fun discardRequiresConfirmationAndLeavesCancelReversible() {
+        withRawDraft("discard", 120, 180) { draft ->
+            var discarded = 0
+            compose.setContent {
+                English {
+                    MaterialLongTheme {
+                        ScrollPreviewScreen(
+                            draft = draft, onDraftChange = {}, onSaveClick = {}, onShareClick = {},
+                            onBackClick = {}, onDiscardClick = { discarded++ }, onViewportChange = { _, _ -> }
+                        )
+                    }
+                }
+            }
+            compose.onNodeWithText("Discard").performClick()
+            compose.onNodeWithText("Cancel").performClick()
+            compose.runOnIdle { assertEquals(0, discarded) }
+            compose.onNodeWithText("Discard").performClick()
+            compose.onNodeWithText("Discard draft").performClick()
+            compose.runOnIdle { assertEquals(1, discarded) }
         }
     }
 
@@ -80,13 +103,13 @@ class PreviewRestorationTest {
                             draft = draft,
                             onDraftChange = { draft = it; editCount++ },
                             onSaveClick = {}, onShareClick = {}, onBackClick = {},
-                            onDoneClick = {}, onViewportChange = { _, _ -> }
+                            onDiscardClick = {}, onViewportChange = { _, _ -> }
                         )
                     }
                 }
             }
             waitForImage()
-            compose.onNodeWithText("Crop").performClick()
+            compose.onNodeWithContentDescription("Crop").performClick()
             compose.onNodeWithContentDescription("Top left crop corner").performTouchInput {
                 swipe(center, center + Offset(50f, 70f), durationMillis = 400)
             }

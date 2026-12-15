@@ -64,6 +64,26 @@ internal fun AppAboutSection() {
             Text("Material Symbols Rounded · Google · Apache 2.0",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column {
+                val unavailable = uiText("无法打开链接，请检查浏览器。", "No browser available to open this link.")
+                TextButton(
+                    onClick = {
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Enoogo/material-long"))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (_: ActivityNotFoundException) {
+                            Toast.makeText(context, unavailable, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    contentPadding = PaddingValues(horizontal = 0.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("GitHub · Enoogo/material-long")
+                    Icon(painterResource(R.drawable.ic_open_external), null, Modifier.padding(start = 8.dp).size(18.dp))
+                }
+                Text("Copyright © 2026 Enoogo", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

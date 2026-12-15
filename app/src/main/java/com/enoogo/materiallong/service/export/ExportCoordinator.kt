@@ -28,6 +28,16 @@ class ExportCoordinator(private val context: Context, private val repository: Ma
     private val mutableState = MutableStateFlow(ExportUiState())
     val state = mutableState.asStateFlow()
 
+    fun discard(draftId: String) {
+        if (mutableState.value.busy) return
+        mutableState.value = ExportUiState(busy = true)
+        scope.launch {
+            val removed = withContext(Dispatchers.IO) { repository.discardDraft(draftId) }
+            mutableState.value = if (removed) ExportUiState() else ExportUiState(
+                message = localized("无法删除草稿，请重试。", "Could not discard the draft. Try again."))
+        }
+    }
+
     fun export(draft: Draft, split: Boolean, share: Boolean, startNewAfterSave: Boolean = false) {
         if (mutableState.value.busy) return
         mutableState.value = ExportUiState(busy = true)

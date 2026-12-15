@@ -5,6 +5,7 @@ import com.enoogo.materiallong.domain.model.Draft
 import com.enoogo.materiallong.domain.model.EditSnapshot
 import com.enoogo.materiallong.domain.model.ImageRect
 import com.enoogo.materiallong.engine.model.TileMetadata
+import com.enoogo.materiallong.engine.isComplete
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -32,7 +33,30 @@ class DraftStore(private val root: File) {
     @Synchronized
     fun load(): Draft? = sequenceOf(manifest, backup).mapNotNull { file ->
         runCatching { read(file) }.getOrNull()
-    }.firstOrNull()
+    }.firstOrNull()?.let { recoverCommittedTail(it) }
+
+    // Only append contiguous, atomically renamed files belonging to the same capture.
+    // A crash can leave a .part or a missing block. Never bridge such a gap.
+    private fun recoverCommittedTail(draft: Draft): Draft {
+        val first = draft.tiles.first()
+        if (draft.completion != CaptureCompletion.INTERRUPTED || first.file.extension != "mlz1") return draft
+        val prefix = first.file.name.substringBefore("_tile_") + "_tile_"
+        val candidates = tilesDirectory.listFiles()?.filter {
+            it.name.startsWith(prefix) && it.extension == "mlz1"
+        }?.associateBy { it.name.removePrefix(prefix).substringBefore('_') } ?: return draft
+        val tiles = draft.tiles.toMutableList()
+        var y = draft.height
+        while (tiles.size < MAX_TILES) {
+            val file = candidates[tiles.size.toString()] ?: break
+            val h = file.name.removePrefix(prefix).split('_').getOrNull(1)?.toIntOrNull() ?: break
+            if (h !in 1..1024 || h > Int.MAX_VALUE - y || file.canonicalFile.parentFile != tilesDirectory.canonicalFile) break
+            val tile = TileMetadata(tiles.size, file.canonicalFile, first.width, h, y)
+            if (!tile.isComplete()) break
+            tiles.add(tile)
+            y += h
+        }
+        return draft.copy(tiles = tiles)
+    }
 
     @Synchronized
     fun save(draft: Draft) {
@@ -137,7 +161,7 @@ class DraftStore(private val root: File) {
         draft.tiles.forEachIndexed { index, tile ->
             require(tile.index == index && tile.width == width && tile.height in 1..MAX_DIMENSION && tile.startY.toLong() == nextY) { "Invalid tile sequence" }
             val checkedFile = resolveTilePath(relativeTilePath(tile.file))
-            require(checkedFile.isFile && checkedFile.length() == tile.width.toLong() * tile.height * 4L) { "Incomplete draft tile" }
+            require(tile.copy(file = checkedFile).isComplete()) { "Incomplete draft tile" }
             nextY += tile.height
             require(nextY <= Int.MAX_VALUE) { "Draft is too tall" }
         }

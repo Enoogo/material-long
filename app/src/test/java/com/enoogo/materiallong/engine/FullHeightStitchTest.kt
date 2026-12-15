@@ -1,6 +1,7 @@
 package com.enoogo.materiallong.engine
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -113,7 +114,8 @@ class FullHeightStitchTest {
             tileStore = store,
             frameCapturer = SimCapturer(sim)
         )
-        val tiles = runBlocking { engine.startWeaving() }
+        lateinit var tiles: List<TileMetadata>
+        runTest { tiles = engine.startWeaving() }
         return tiles to engine
     }
 
@@ -210,7 +212,8 @@ class FullHeightStitchTest {
             tileStore = store,
             frameCapturer = SimCapturer(sim)
         )
-        val secondTiles = runBlocking { engine2.startWeaving() }
+        lateinit var secondTiles: List<TileMetadata>
+        runTest { secondTiles = engine2.startWeaving() }
         assertStitched(secondTiles, sim.page, pageHeight, 0, sim.scroll + screenHeight)
         dir.deleteRecursively()
     }

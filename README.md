@@ -21,6 +21,13 @@
 
 **自己滑动** 模式适合需要控制节奏的页面。按提示允许悬浮球和系统屏幕捕获，打开目标页面后开始。每次上滑一小段，保留一部分上一屏的内容，松手稍停。出现「未接上」时向下滑回一点再停住。手动滚动无需开启无障碍服务。
 
+## 长图、草稿和存储
+
+- 预览顶部显示实际像素尺寸，点 **查看 → 底部** 检查末行。裁剪和分享位于顶栏，底部 **保存** 导出一张 PNG。点 **放弃** 并确认会删除本机草稿，已保存的图片不受影响。返回键保留草稿。
+- 自动滚动遇到静止画面时会等待并复核，减少加载中的列表提前结束。持续变化、长时间加载或无法匹配的页面仍可能中断。
+- 新草稿按 1,024 行分片，每 64 行独立无损压缩。完成的分片原子提交，重启后可恢复同一会话的连续分片。兼容 1.0.0 的原始像素草稿。预览按可见范围采样，保存按行编码，无需把整张图展开到内存。
+- 截图时会估算导出所需空间并留出缓冲。空间不足时停止并尽量保留已完成的部分，可腾出空间后重试保存。实际长度还取决于设备、可用空间和页面内容。相册或聊天应用可能无法完整显示超长 PNG，建议先在应用内预览检查。
+
 ## 从快捷设置启动
 
 在 Android 13 及以上，选 **自动滚动**，点 **添加快捷设置磁贴**，在系统提示中确认。也可以下拉快捷设置，打开编辑界面，拖入 **MaterialLong**。
@@ -53,7 +60,7 @@
 
 ## 构建与验证
 
-版本 `1.0.0`，版本号 `26`，发布包名 `com.enoogo.materiallong`。项目基于 Lianye NavFix 0.1.24，可与原包并存。需要 JDK 17、Android SDK Platform 35 和 Build Tools 35.0.0。设置 `ANDROID_HOME` 或在根目录的 `local.properties` 配置 `sdk.dir`。
+版本 `1.1.0`，版本号 `27`，发布包名 `com.enoogo.materiallong`。项目基于 Lianye NavFix 0.1.24，可与原包并存。需要 JDK 17、Android SDK Platform 35 和 Build Tools 35.0.0。设置 `ANDROID_HOME` 或在根目录的 `local.properties` 配置 `sdk.dir`。
 
 在 Windows PowerShell 运行以下命令。
 
@@ -67,18 +74,23 @@
 可选的界面渲染测试单独运行，输出目录为 `app/build/screenshots/`。
 
 ```powershell
-.\gradlew.bat -I tools/render.gradle testDebugUnitTest --tests "*HomeRenderTest"
+.\gradlew.bat -I tools/render.gradle testDebugUnitTest --tests "*RenderTest"
 ```
 
 ### 测试范围
 
+- [超长图测试](app/src/test/java/com/enoogo/materiallong/engine/LongCaptureTest.kt) 模拟 1080 × 2400 视口，在第 24 次滑动时暂停一次，恢复后拼接到 120,123 像素。重新读取草稿并导出一张 PNG，逐行核对左、中、右三个像素。另测随机像素跨块裁剪和分片截断。
+
 - [逐行拼接测试](app/src/test/java/com/enoogo/materiallong/engine/FullHeightStitchTest.kt) 覆盖 1080 × 2400 画面、固定上方 1420 像素和底部 135 像素，以及末段不满一次滑动的情况。
 - [局部滚动测试](app/src/test/java/com/enoogo/materiallong/engine/MovingBandMatcherTest.kt) 覆盖顶部动画、稀疏文字、重复分隔线、带行填充的像素缓冲和小位移。另有[离线设备样本](app/src/test/resources/README.md)用于验证重复段落和跳页。
-- [界面测试](tools/render/HomeRenderTest.java) 渲染首页并检查无界面入口连续启动两次均会结束。它无法验证 SystemUI 的实际动画或目标应用如何响应手势。
+- [界面测试](tools/render/HomeRenderTest.java) 渲染首页并检查无界面入口连续启动两次均会结束。[预览测试](tools/render/PreviewRenderTest.kt) 检查压缩草稿的加载、保存与放弃按钮的尺寸、取消和确认放弃。界面测试无法验证 SystemUI 的实际动画或目标应用如何响应手势。
 
 ### Pixel 9a 真机验收清单
 
 以下项目需要连接真机验证，目前尚未完成。
+
+- [ ] 在长列表超过 18,000 像素后继续滚动，核对预览与导出的 PNG 尺寸，检查末行和接缝。
+- [ ] 检查结束按钮圆角、关于页仓库链接、放弃与取消操作。
 
 - [ ] 在带编号的长列表上点磁贴，确认面板退出，首行未被提前滚走，长图不含面板和悬浮球。
 - [ ] 截到一半点结束，返回首页选择放弃并新建。重新定位到指定首行，再点磁贴，连续三轮确认首行一致。

@@ -276,9 +276,10 @@ class MediaProjectionFrameCapturer(
             }
             val usableHeight = bottom - top
 
-            val cleanPixels = IntArray(imgWidth * usableHeight)
-            bmp.getPixels(cleanPixels, 0, imgWidth, 0, top, imgWidth, usableHeight)
-            return PixelSlice(cleanPixels, right - left, usableHeight, stride = imgWidth, offset = left)
+            val width = right - left
+            val cleanPixels = IntArray(width * usableHeight)
+            bmp.getPixels(cleanPixels, 0, width, left, top, width, usableHeight)
+            return PixelSlice(cleanPixels, width, usableHeight)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to process image buffer", e)
             return null

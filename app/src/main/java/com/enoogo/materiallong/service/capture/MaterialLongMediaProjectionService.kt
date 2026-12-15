@@ -160,7 +160,7 @@ class MaterialLongMediaProjectionService : Service() {
                 }
             }
         }
-        val store = TileStore(App.instance.appComponent.draftStore.tilesDirectory, onCheckpoint = {
+        val store = TileStore(App.instance.appComponent.draftStore.tilesDirectory, compressed = true, onCheckpoint = {
             repository.checkpointDraft(it)
             if (repository.lastPersistenceError.value != null) throw java.io.IOException("Draft checkpoint failed")
         })

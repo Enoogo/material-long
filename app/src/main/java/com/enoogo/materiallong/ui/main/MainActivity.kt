@@ -180,7 +180,7 @@ class MainActivity : ComponentActivity() {
                             onSaveClick = { split -> repository.draft.value?.let { exporter.export(it, split, share = false) } },
                             onShareClick = { split -> repository.draft.value?.let { exporter.export(it, split, share = true) } },
                             onBackClick = { viewingDraft = false },
-                            onDoneClick = { viewingDraft = false },
+                            onDiscardClick = { exporter.discard(activeDraft.id) },
                             isExporting = exportState.busy,
                             exportProgress = exportState.progress,
                             onOpenGalleryClick = exportState.savedUris.firstOrNull()?.let { uri -> {
@@ -279,7 +279,7 @@ class MainActivity : ComponentActivity() {
                             onSave = {
                                 confirmNewCapture = false
                                 viewingDraft = true
-                                repository.draft.value?.let { exporter.export(it, it.crop.height > 30_000, share = false, startNewAfterSave = true) }
+                                repository.draft.value?.let { exporter.export(it, split = false, share = false, startNewAfterSave = true) }
                             },
                             onDiscard = { confirmNewCapture = false; clearDraftAndContinue() }
                         )

@@ -48,7 +48,7 @@ class MaterialLongAccessibilityService : AccessibilityService() {
             { overlay?.hideBeforeCapture() ?: if (overlay == null) 0L else null },
             { withContext(Dispatchers.Main.immediate) { overlay?.showAfterCapture() } })
         frameCapturer = capturer
-        val store = TileStore(App.instance.appComponent.draftStore.tilesDirectory, onCheckpoint = {
+        val store = TileStore(App.instance.appComponent.draftStore.tilesDirectory, compressed = true, onCheckpoint = {
             repository.checkpointDraft(it)
             if (repository.lastPersistenceError.value != null) throw java.io.IOException("Draft checkpoint failed")
         })
