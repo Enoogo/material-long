@@ -21,6 +21,12 @@
 
 **自己滑动** 模式适合需要控制节奏的页面。按提示允许悬浮球和系统屏幕捕获，打开目标页面后开始。每次上滑一小段，保留一部分上一屏的内容，松手稍停。出现「未接上」时向下滑回一点再停住。手动滚动无需开启无障碍服务。
 
+## 自动滚动中断排查
+
+1.1.1 在自动滚动期间通过悬浮控件保持亮屏。系统取图超时、限频或像素读取失败时，会停在当前位置，最多再试 3 次。手势被取消后先检查实际位移，页面已经移动时直接拼接。系统明确拒绝授权或页面禁止截图时会停止并保留已有内容。
+
+若仍提前结束，请打开帮助页的 **诊断日志**，查看最后一次 `Completion` 前的 `screenshot failed`、`screenshot recovered` 或 `scroll unconfirmed`。其中 `androidCode` 是系统返回的截图错误码。旧版的“截图权限失效”也可能指暂时取不到画面。
+
 ## 长图、草稿和存储
 
 - 预览顶部显示实际像素尺寸，点 **查看 → 底部** 检查末行。裁剪和分享位于顶栏，底部 **保存** 导出一张 PNG。点 **放弃** 并确认会删除本机草稿，已保存的图片不受影响。返回键保留草稿。
@@ -60,7 +66,7 @@
 
 ## 构建与验证
 
-版本 `1.1.0`，版本号 `27`，发布包名 `com.enoogo.materiallong`。项目基于 Lianye NavFix 0.1.24，可与原包并存。需要 JDK 17、Android SDK Platform 35 和 Build Tools 35.0.0。设置 `ANDROID_HOME` 或在根目录的 `local.properties` 配置 `sdk.dir`。
+版本 `1.1.1`，版本号 `28`，发布包名 `com.enoogo.materiallong`。项目基于 Lianye NavFix 0.1.24，可与原包并存。需要 JDK 17、Android SDK Platform 35 和 Build Tools 35.0.0。设置 `ANDROID_HOME` 或在根目录的 `local.properties` 配置 `sdk.dir`。
 
 在 Windows PowerShell 运行以下命令。
 
@@ -79,7 +85,7 @@
 
 ### 测试范围
 
-- [超长图测试](app/src/test/java/com/enoogo/materiallong/engine/LongCaptureTest.kt) 模拟 1080 × 2400 视口，在第 24 次滑动时暂停一次，恢复后拼接到 120,123 像素。重新读取草稿并导出一张 PNG，逐行核对左、中、右三个像素。另测随机像素跨块裁剪和分片截断。
+- [超长图测试](app/src/test/java/com/enoogo/materiallong/engine/LongCaptureTest.kt) 模拟 1080 × 2365 视口，重放 44 次滑动，在 31,571 像素处连续模拟三次取图失败，再模拟页面暂停和手势取消，恢复后拼接到 120,123 像素。重新读取草稿并导出一张 PNG，逐行核对左、中、右三个像素。另测随机像素跨块裁剪和分片截断。
 
 - [逐行拼接测试](app/src/test/java/com/enoogo/materiallong/engine/FullHeightStitchTest.kt) 覆盖 1080 × 2400 画面、固定上方 1420 像素和底部 135 像素，以及末段不满一次滑动的情况。
 - [局部滚动测试](app/src/test/java/com/enoogo/materiallong/engine/MovingBandMatcherTest.kt) 覆盖顶部动画、稀疏文字、重复分隔线、带行填充的像素缓冲和小位移。另有[离线设备样本](app/src/test/resources/README.md)用于验证重复段落和跳页。

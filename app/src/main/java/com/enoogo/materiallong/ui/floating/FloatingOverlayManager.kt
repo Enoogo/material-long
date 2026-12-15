@@ -173,6 +173,8 @@ class FloatingOverlayManager(
 
     private fun updateVisibility() {
         touchLayout?.apply {
+            // Keep the display awake only while the capture control is active.
+            keepScreenOn = !previewVisible && repository.weavingState.value is WeavingState.Weaving
             visibility = if (previewVisible) View.GONE else View.VISIBLE
             capturePixelsHidden = captureHidden
             alpha = if (captureHidden) 0f else 1f

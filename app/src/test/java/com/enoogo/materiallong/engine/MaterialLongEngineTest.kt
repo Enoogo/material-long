@@ -280,6 +280,20 @@ class MaterialLongEngineTest {
         assertTrue(released)
     }
 
+    @Test
+    fun repeatedCancelledGesturesAreBoundedAndKeepTheDraft() = runTest {
+        val dispatcher = com.enoogo.materiallong.service.gesture.FakeGestureDispatcher().apply {
+            completeSuccess = false
+        }
+        val frame = generatePattern(width, height)
+        val engine = MaterialLongEngine(overlapMatcher, AntiFlingController(dispatcher), tileStore,
+            FakeFrameCapturer(List(8) { frame }))
+        val result = engine.startWeaving()
+        assertEquals(3, dispatcher.dispatchedCommands.size)
+        assertEquals(CaptureCompletion.SCROLL_FAILED, engine.completionReason)
+        assertEquals(height, result.sumOf { it.height })
+    }
+
     private fun generateSliceWithFixedBottom(w: Int, h: Int, footerH: Int, scrollOffset: Int): PixelSlice {
         val base = generatePattern(w, h + scrollOffset + footerH)
         val pixels = IntArray(w * h)

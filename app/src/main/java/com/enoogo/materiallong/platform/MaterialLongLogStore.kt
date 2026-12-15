@@ -37,7 +37,7 @@ object MaterialLongLogStore {
     }
 
     fun log(level: String, tag: String, message: String, throwable: Throwable? = null) {
-        val timestamp = timeFormat.format(Date())
+        val timestamp = synchronized(timeFormat) { timeFormat.format(Date()) }
         val line = buildString {
             append(timestamp).append(' ').append(level).append('/').append(tag).append(": ").append(message)
             if (throwable != null) {

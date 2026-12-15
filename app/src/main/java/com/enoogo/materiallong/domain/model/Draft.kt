@@ -16,7 +16,7 @@ data class ImageRect(val left: Int, val top: Int, val right: Int, val bottom: In
 data class EditSnapshot(val crop: ImageRect? = null, val masks: List<ImageRect> = emptyList())
 
 enum class CaptureCompletion {
-    COMPLETED, USER_STOPPED, INTERRUPTED, STORAGE_FULL, SECURE_BLOCKED, PERMISSION_LOST, ALIGNMENT_FAILED
+    COMPLETED, USER_STOPPED, INTERRUPTED, STORAGE_FULL, SECURE_BLOCKED, PERMISSION_LOST, ALIGNMENT_FAILED, FRAME_UNAVAILABLE, SCROLL_FAILED
 }
 
 data class CaptureProgress(val frameCount: Int, val stitchedHeightPx: Int, val viewportHeightPx: Int)

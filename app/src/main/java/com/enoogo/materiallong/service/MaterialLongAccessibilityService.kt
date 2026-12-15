@@ -109,7 +109,12 @@ class MaterialLongAccessibilityService : AccessibilityService() {
             combine(repository.isProjectionGranted, repository.captureMode, repository.manualSession) { granted, mode, manual ->
                 granted && mode == CaptureMode.AUTO && manual.phase == ManualPhase.IDLE
             }.collect { granted ->
-                if (!granted && captureJob?.isActive == true) engine.stop(CaptureCompletion.PERMISSION_LOST)
+                if (!granted && captureJob?.isActive == true) {
+                    val reason = if (!repository.isProjectionGranted.value) CaptureCompletion.PERMISSION_LOST
+                        else CaptureCompletion.INTERRUPTED
+                    com.enoogo.materiallong.platform.MaterialLongLogStore.captureEvent("automatic mode unavailable", "reason=$reason")
+                    engine.stop(reason)
+                }
                 if (granted && getSharedPreferences("overlay", MODE_PRIVATE).getBoolean("enabled", true)) overlay.show()
                 else overlay.hide()
             }
@@ -150,6 +155,7 @@ class MaterialLongAccessibilityService : AccessibilityService() {
     }
 
     private fun releaseResources() {
+        if (captureJob?.isActive == true) com.enoogo.materiallong.platform.MaterialLongLogStore.captureEvent("accessibility service disconnected")
         serviceBound = false
         materialLongEngine?.stop(CaptureCompletion.PERMISSION_LOST)
         captureJob?.cancel()

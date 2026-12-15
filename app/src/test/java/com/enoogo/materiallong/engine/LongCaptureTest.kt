@@ -5,6 +5,9 @@ import com.enoogo.materiallong.domain.model.CaptureCompletion
 import com.enoogo.materiallong.domain.model.Draft
 import com.enoogo.materiallong.domain.model.ImageRect
 import com.enoogo.materiallong.engine.model.PixelSlice
+import com.enoogo.materiallong.service.capture.ScreenshotAttempt
+import com.enoogo.materiallong.service.capture.captureWithRetry
+import com.enoogo.materiallong.service.capture.screenshotError
 import com.enoogo.materiallong.service.gesture.AntiFlingController
 import com.enoogo.materiallong.service.gesture.GestureDispatcher
 import com.enoogo.materiallong.service.gesture.model.ControlledScrollCommand
@@ -27,23 +30,54 @@ class LongCaptureTest {
     @Test fun longPageWithLoadingPauseSurvivesRestartAndExportsOnePng() = runTest {
         val width = 1080
         val height = 120_123
-        val screen = 2400
+        val screen = 2365
+        // Replay the 44 accepted offsets before the reported 31,571 px interruption.
+        val deltas = intArrayOf(
+            406, 671, 670, 670, 671, 670, 671, 670, 671, 670, 669, 671, 670, 671, 670,
+            671, 668, 670, 671, 670, 671, 670, 671, 664, 670, 671, 670, 666, 670, 671,
+            666, 671, 670, 671, 670, 671, 670, 671, 664, 671, 670, 671, 664, 671
+        )
         var offset = 0
         var gestures = 0
+        var attemptsAt45 = 0
+        var allocations = 0
         val dispatcher = object : GestureDispatcher {
             override fun sendGesture(command: ControlledScrollCommand, callback: (Boolean) -> Unit): Boolean {
-                // One stalled gesture near the old 18k failure point, then scrolling resumes.
-                if (++gestures != 24) offset = minOf(height - screen, offset + 700)
-                callback(true)
+                gestures++
+                if (gestures == 45) assertEquals(31_571, offset + screen)
+                if (gestures == 46) assertEquals(4, attemptsAt45)
+                // At 55 the page stalls. At 63 a cancelled gesture does not move
+                // the page. At 78 the cancellation comes after a partial scroll.
+                val step = when (gestures) {
+                    55, 63 -> 0
+                    78 -> 245
+                    else -> deltas.getOrNull(gestures - 1) ?: 670
+                }
+                offset = minOf(height - screen, offset + step)
+                callback(gestures != 63 && gestures != 78)
                 return true
             }
             override fun sendCancelGesture() = true
         }
         val capturer = object : FrameCapturer {
+            private var spare: IntArray? = null
+            override fun recycleFrame(frame: PixelSlice) { spare = frame.pixels }
+
             override suspend fun captureFrame(): PixelSlice {
-                val pixels = IntArray(width * screen)
-                repeat(screen) { y -> pixels.fill(color(offset + y), y * width, (y + 1) * width) }
-                return PixelSlice(pixels, width, screen)
+                val sample = captureWithRetry {
+                    if (gestures == 45) {
+                        when (++attemptsAt45) {
+                            1 -> return@captureWithRetry screenshotError(1)
+                            2 -> return@captureWithRetry screenshotError(3)
+                            3 -> return@captureWithRetry ScreenshotAttempt.Failure("copyHardwareBitmap")
+                        }
+                    }
+                    val pixels = spare ?: IntArray(width * screen).also { allocations++ }
+                    spare = null
+                    repeat(screen) { y -> pixels.fill(color(offset + y), y * width, (y + 1) * width) }
+                    ScreenshotAttempt.Image(PixelSlice(pixels, width, screen))
+                }
+                return (sample as FrameSample.Available).frame
             }
         }
         val drafts = DraftStore(folder.root)
@@ -57,6 +91,8 @@ class LongCaptureTest {
         val tiles = engine.startWeaving()
         assertEquals(CaptureCompletion.COMPLETED, engine.completionReason)
         assertEquals(height, store.currentHeightPx)
+        assertEquals(4, attemptsAt45)
+        assertEquals(3, allocations)
         assertTrue(checkpoints < 10)
         val recovered = DraftStore(folder.root).load()!!
         assertEquals(tiles, recovered.tiles)

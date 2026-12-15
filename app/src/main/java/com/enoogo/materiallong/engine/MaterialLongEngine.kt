@@ -14,6 +14,7 @@ import com.enoogo.materiallong.domain.model.CaptureProgress
 import com.enoogo.materiallong.engine.model.MaterialLongState
 import com.enoogo.materiallong.engine.model.PixelSlice
 import com.enoogo.materiallong.engine.model.TileMetadata
+import com.enoogo.materiallong.platform.MaterialLongLogStore
 import com.enoogo.materiallong.service.gesture.AntiFlingController
 import com.enoogo.materiallong.service.gesture.model.ControlledScrollCommand
 import java.io.IOException
@@ -97,6 +98,7 @@ class MaterialLongEngine(
             var hasStitchedAny = false
             var consecutiveStationaryCount = 0
             var consecutiveDynamicCount = 0
+            var failedScrollAttempts = 0
             var lastMatchSad = 0.0f
 
             val captured0 = frameCapturer.captureFrame() ?: run {
@@ -193,7 +195,20 @@ class MaterialLongEngine(
                         lastMatchSad = lastSad
                     }
                 )) {
+                    FrameStepResult.RetryScroll -> {
+                        // No motion was observed. Keep the last accepted frame and do
+                        // not let a cancelled gesture vote for end-of-page.
+                        if (++failedScrollAttempts >= 3) {
+                            completionReason = CaptureCompletion.SCROLL_FAILED
+                            failureMessage = completionReason.name.lowercase()
+                            _state.value = MaterialLongState.ERROR
+                            break
+                        }
+                        delay(400L * failedScrollAttempts)
+                        continue
+                    }
                     is FrameStepResult.Continue -> {
+                        failedScrollAttempts = 0
                         prevSlice = step.nextSlice
                         hasStitchedAny = true
                         frameCount++
@@ -216,8 +231,13 @@ class MaterialLongEngine(
                         break
                     }
                     is FrameStepResult.Stop -> {
-                        completionReason = step.reason
-                        failureMessage = step.reason.name.lowercase()
+                        if (isStopRequested && requestedStopReason == CaptureCompletion.USER_STOPPED) {
+                            completionReason = requestedStopReason
+                            _state.value = MaterialLongState.COMPLETED
+                            break
+                        }
+                        completionReason = if (isStopRequested) requestedStopReason else step.reason
+                        failureMessage = completionReason.name.lowercase()
                         _state.value = MaterialLongState.ERROR
                         break
                     }
@@ -232,7 +252,7 @@ class MaterialLongEngine(
                 if (_state.value == MaterialLongState.ERROR) failureMessage = completionReason.name.lowercase()
             }
 
-            val bottomStrip = if (fullHeight) captureBottomStrip() else null
+            val bottomStrip = if (fullHeight && _state.value != MaterialLongState.ERROR) captureBottomStrip() else null
             var tiles = finalizeContent()
             if (bottomStrip != null) {
                 tileStore.appendStrip(bottomStrip)
@@ -579,6 +599,7 @@ class MaterialLongEngine(
     fun stop(reason: CaptureCompletion = CaptureCompletion.USER_STOPPED) {
         requestedStopReason = reason
         isStopRequested = true
+        frameCapturer.stopRetries()
     }
 
     fun detectBottomBarHeight(
@@ -652,10 +673,15 @@ class MaterialLongEngine(
         onInitialFrameWritten: (Int) -> Unit,
         onCountersUpdated: (Int, Int, Float) -> Unit
     ): FrameStepResult {
-        if (antiFlingController?.executeControlledScroll(command) != true) {
-            Log.e(TAG, "executeControlledScroll returned false at frame $frameIndex")
-            com.enoogo.materiallong.platform.MaterialLongLogStore.log("E", TAG, "frame=$frameIndex scroll gesture FAILED -> stop")
-            return FrameStepResult.Stop(CaptureCompletion.PERMISSION_LOST)
+        // Drop the oldest sample before requesting a new hardware buffer. Never
+        // recycle the original until its header and body are safely on disk.
+        if (frameWindow.size == 3) {
+            val retired = frameWindow.removeAt(0)
+            if (retired.pixels !== initialFrame?.pixels) frameCapturer.recycleFrame(retired)
+        }
+        val gestureCompleted = antiFlingController?.executeControlledScroll(command) == true
+        if (!gestureCompleted) {
+            MaterialLongLogStore.captureEvent("scroll unconfirmed", "frame=$frameIndex checking movement")
         }
 
         // Settling delay: allow target app VSYNC layout, redraw and overscroll spring bounce to settle
@@ -668,14 +694,13 @@ class MaterialLongEngine(
 
         _state.value = MaterialLongState.CAPTURING
         var nextSlice = frameCapturer.captureFrame() ?: run {
-            Log.e(TAG, "captureFrame returned null at frame $frameIndex")
+            MaterialLongLogStore.captureEvent("frame unavailable", "frame=$frameIndex reason=${frameCapturer.failureReason}")
             return FrameStepResult.Stop(frameCapturer.failureReason)
         }
 
         if (prevSlice.width != nextSlice.width || prevSlice.height != nextSlice.height)
             return FrameStepResult.Error(CaptureCompletion.ALIGNMENT_FAILED)
         _state.value = MaterialLongState.WEAVING
-        if (frameWindow.size == 3) frameWindow.removeAt(0)
         frameWindow.add(nextSlice)
 
         fun fallbackMask() = if (frameWindow.size == 3) {
@@ -698,12 +723,13 @@ class MaterialLongEngine(
         // A stale screenshot or a loading page can look exactly like the bottom.
         // Re-sample against the accepted anchor before attempting another drag.
         if ((matchResult.isDynamicScene || matchResult.isDeformedMatch ||
-                (matchResult.isBottomReached && hasStitchedAny)) && !isStopRequested) {
+                (matchResult.isStationary && (!gestureCompleted || hasStitchedAny))) && !isStopRequested) {
             // Re-sample after bounce without injecting another gesture. Keep
             // the previous accepted anchor until the replacement is verified.
             delay(380)
             if (isStopRequested) return if (requestedStopReason == CaptureCompletion.USER_STOPPED)
                 FrameStepResult.Completed() else FrameStepResult.Stop(requestedStopReason)
+            frameCapturer.recycleFrame(nextSlice)
             val replacement = frameCapturer.captureFrame() ?: return FrameStepResult.Stop(frameCapturer.failureReason)
             if (replacement.width != prevSlice.width || replacement.height != prevSlice.height)
                 return FrameStepResult.Error(CaptureCompletion.ALIGNMENT_FAILED)
@@ -716,6 +742,11 @@ class MaterialLongEngine(
 
 
         if (matchResult.isSecureBlocked) return FrameStepResult.Error(CaptureCompletion.SECURE_BLOCKED)
+
+        if (!gestureCompleted && matchResult.isStationary && !matchResult.isDeformedMatch) {
+            frameCapturer.recycleFrame(frameWindow.removeAt(frameWindow.lastIndex))
+            return FrameStepResult.RetryScroll
+        }
 
         val newStatCount = if (matchResult.isStationary && !matchResult.isDeformedMatch) consecutiveStationaryCount + 1 else 0
         val newDynCount = if (matchResult.isDynamicScene) consecutiveDynamicCount + 1 else 0
@@ -787,6 +818,7 @@ class MaterialLongEngine(
     }
 
     private sealed interface FrameStepResult {
+        data object RetryScroll : FrameStepResult
         data class Continue(val nextSlice: PixelSlice) : FrameStepResult
         data class Completed(val finalSlice: PixelSlice? = null) : FrameStepResult
         data class Error(val reason: CaptureCompletion) : FrameStepResult

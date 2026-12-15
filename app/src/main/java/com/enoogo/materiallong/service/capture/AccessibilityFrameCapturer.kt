@@ -10,6 +10,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import com.enoogo.materiallong.engine.CaptureSpan
 import com.enoogo.materiallong.engine.FrameCapturer
+import com.enoogo.materiallong.engine.FrameSample
+import java.util.concurrent.atomic.AtomicReference
 import com.enoogo.materiallong.engine.model.PixelSlice
 import com.enoogo.materiallong.domain.model.CaptureCompletion
 import com.enoogo.materiallong.platform.CaptureRegionStore
@@ -23,7 +25,7 @@ class AccessibilityFrameCapturer(
     var onPostCapture: (suspend () -> Unit)? = null
 ) : FrameCapturer {
 
-    override var failureReason = CaptureCompletion.PERMISSION_LOST
+    override var failureReason = CaptureCompletion.FRAME_UNAVAILABLE
         private set
 
     private val executor = Executors.newSingleThreadExecutor()
@@ -39,61 +41,61 @@ class AccessibilityFrameCapturer(
 
     override fun setCaptureSpan(span: CaptureSpan) { captureSpan = span }
 
+    private val spare = AtomicReference<IntArray?>()
+    @Volatile private var stopped = false
+
+    override fun prepareSession() { stopped = false }
+    override fun stopRetries() { stopped = true }
+    override fun recycleFrame(frame: PixelSlice) { spare.set(frame.pixels) }
+
     override suspend fun captureFrame(): PixelSlice? {
-        try {
-            // A busy compositor can miss a frame fence. Retry the hide operation
-            // without scrolling again, and never accept a frame with the control visible.
-            if (onPreCapture?.let { it() == null && it() == null } == true) {
-                failureReason = CaptureCompletion.INTERRUPTED
-                return null
+        val sample = captureWithRetry({ stopped }) {
+            if (service.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked ||
+                !service.getSystemService(android.os.PowerManager::class.java).isInteractive) {
+                return@captureWithRetry ScreenshotAttempt.Failure("displayLockedOrOff", CaptureCompletion.INTERRUPTED)
             }
-            val result = requestScreenshot()
-            if (result != null || !rateLimited) return result
-            // Android rate limits back-to-back screenshots, including a final bottom strip.
-            kotlinx.coroutines.delay(380)
-            return requestScreenshot()
-        } finally {
-            withContext(NonCancellable) { onPostCapture?.invoke() }
+            try {
+                if (onPreCapture?.let { it() == null } == true) ScreenshotAttempt.Failure("overlayFence")
+                else requestScreenshot()
+            } finally {
+                withContext(NonCancellable) { onPostCapture?.invoke() }
+            }
         }
+        if (sample is FrameSample.Available) return sample.frame
+        failureReason = (sample as FrameSample.Failed).reason
+        return null
     }
 
-    private var rateLimited = false
-
-    private suspend fun requestScreenshot(): PixelSlice? {
-        rateLimited = false
-        return suspendCancellableCoroutine { continuation ->
+    private suspend fun requestScreenshot(): ScreenshotAttempt =
+        suspendCancellableCoroutine { continuation ->
+            val span = captureSpan
             service.takeScreenshot(
                 Display.DEFAULT_DISPLAY,
                 executor,
                 object : AccessibilityService.TakeScreenshotCallback {
                     override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
-                        val slice = extractPixelSlice(result)
-                        if (continuation.isActive) {
-                            continuation.resume(slice)
+                        if (!continuation.isActive) {
+                            result.hardwareBuffer.close()
+                            return
                         }
+                        val attempt = extractPixelSlice(result, span)
+                        if (continuation.isActive) continuation.resume(attempt)
                     }
 
                     override fun onFailure(errorCode: Int) {
-                        rateLimited = errorCode == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT
-                        failureReason = if (Build.VERSION.SDK_INT >= 34 && errorCode == AccessibilityService.ERROR_TAKE_SCREENSHOT_SECURE_WINDOW) {
-                            CaptureCompletion.SECURE_BLOCKED
-                        } else CaptureCompletion.PERMISSION_LOST
-                        if (continuation.isActive) {
-                            continuation.resume(null)
-                        }
+                        if (continuation.isActive) continuation.resume(screenshotError(errorCode))
                     }
                 }
             )
         }
-    }
 
-    private fun extractPixelSlice(result: AccessibilityService.ScreenshotResult): PixelSlice? {
+    private fun extractPixelSlice(result: AccessibilityService.ScreenshotResult, span: CaptureSpan): ScreenshotAttempt {
         val buffer = result.hardwareBuffer
         val colorSpace = result.colorSpace
         var hwBitmap: Bitmap? = null
         var softBitmap: Bitmap? = null
         return try {
-            hwBitmap = Bitmap.wrapHardwareBuffer(buffer, colorSpace) ?: return null
+            hwBitmap = Bitmap.wrapHardwareBuffer(buffer, colorSpace) ?: return ScreenshotAttempt.Failure("wrapHardwareBuffer")
             val w = hwBitmap.width
             val fullHeight = hwBitmap.height
             // takeScreenshot always returns the whole display, navigation bar included.
@@ -106,24 +108,31 @@ class AccessibilityFrameCapturer(
             val bandTop = (region?.top ?: 0).coerceIn(0, fullHeight - 1)
             val bandBottom = (region?.bottom ?: fullHeight).coerceIn(bandTop + 1, fullHeight)
             // Full-height stitching extends each end once, so the band itself stays clean.
-            val top = when (captureSpan) {
+            val top = when (span) {
                 CaptureSpan.TOP_ONLY, CaptureSpan.FIRST -> 0
                 CaptureSpan.BAND -> bandTop
                 CaptureSpan.BOTTOM_ONLY -> bandBottom
             }
-            val bottom = when (captureSpan) {
+            val bottom = when (span) {
                 CaptureSpan.TOP_ONLY -> bandTop
                 CaptureSpan.BOTTOM_ONLY -> fullHeight
                 CaptureSpan.BAND, CaptureSpan.FIRST -> bandBottom
             }
             val h = bottom - top
             val width = right - left
-            val pixels = IntArray(width * h)
-            softBitmap = hwBitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return null
+            if (h == 0) return ScreenshotAttempt.Failure("emptySpan=$span", CaptureCompletion.INTERRUPTED)
+            softBitmap = hwBitmap.copy(Bitmap.Config.ARGB_8888, false)
+                ?: return ScreenshotAttempt.Failure("copyHardwareBitmap")
+            val pixels = spare.getAndSet(null)?.takeIf { it.size == width * h } ?: IntArray(width * h)
             softBitmap.getPixels(pixels, 0, width, left, top, width, h)
-            PixelSlice(pixels, width, h)
-        } catch (t: Throwable) {
-            null
+            ScreenshotAttempt.Image(PixelSlice(pixels, width, h))
+        } catch (_: OutOfMemoryError) {
+            spare.set(null)
+            ScreenshotAttempt.Failure("pixelMemory")
+        } catch (_: SecurityException) {
+            ScreenshotAttempt.Failure("pixelAccessDenied", CaptureCompletion.PERMISSION_LOST)
+        } catch (error: RuntimeException) {
+            ScreenshotAttempt.Failure("pixelRead=${error.javaClass.simpleName}")
         } finally {
             softBitmap?.recycle()
             hwBitmap?.recycle()
@@ -132,11 +141,13 @@ class AccessibilityFrameCapturer(
     }
 
     override fun releaseSession() {
+        spare.set(null)
         captureSpan = CaptureSpan.BAND
     }
 
     override fun release() {
-        captureSpan = CaptureSpan.BAND
+        stopped = true
+        releaseSession()
         executor.shutdown()
     }
 }

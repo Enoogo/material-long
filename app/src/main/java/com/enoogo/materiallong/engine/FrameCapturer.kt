@@ -26,6 +26,9 @@ interface FrameCapturer {
     /** A candidate is committed only after acquisition without our own controls. */
     suspend fun captureCleanFrame(candidate: PixelSlice): FrameSample = FrameSample.Available(candidate)
     fun prepareSession() {}
+    /** The automatic engine has dropped its last reference to this frame. */
+    fun recycleFrame(frame: PixelSlice) {}
+    fun stopRetries() {}
     fun releaseSession() {}
     fun release() {}
 }

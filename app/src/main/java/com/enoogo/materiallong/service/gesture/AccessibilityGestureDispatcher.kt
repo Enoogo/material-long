@@ -12,6 +12,8 @@ class AccessibilityGestureDispatcher(
 ) : GestureDispatcher {
 
     override fun sendGesture(command: ControlledScrollCommand, callback: (Boolean) -> Unit): Boolean {
+        if (!service.getSystemService(android.os.PowerManager::class.java).isInteractive ||
+            service.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) return false
         Log.d(TAG, "sendGesture Phase 1 (Move): (${command.startX}, ${command.startY}) -> (${command.endX}, ${command.endY}), duration=${command.moveDurationMs}ms")
         val movePath = Path().apply {
             moveTo(command.startX, command.startY)

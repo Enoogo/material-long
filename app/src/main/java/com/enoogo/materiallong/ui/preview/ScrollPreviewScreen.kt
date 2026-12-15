@@ -332,6 +332,8 @@ private fun completionNotice(completion: CaptureCompletion): String? = when (com
     CaptureCompletion.INTERRUPTED -> uiText("截图已中断，已保留有效内容。", "Capture interrupted. Valid content was kept.")
     CaptureCompletion.STORAGE_FULL -> uiText("空间不足，已保留有效内容。", "Storage full. Valid content was kept.")
     CaptureCompletion.SECURE_BLOCKED -> uiText("页面限制截图，已保留有效内容。", "This page blocks capture. Valid content was kept.")
+    CaptureCompletion.FRAME_UNAVAILABLE -> uiText("多次重试仍未取得画面，已保留前段。请查看诊断日志。", "Could not capture the next frame after retries. Check Diagnostics log. The earlier content was kept.")
+    CaptureCompletion.SCROLL_FAILED -> uiText("自动滚动多次失败，已保留前段。", "Automatic scrolling failed after retries. The earlier content was kept.")
     CaptureCompletion.PERMISSION_LOST -> uiText("截图权限失效，已保留有效内容。", "Capture permission ended. Valid content was kept.")
     CaptureCompletion.ALIGNMENT_FAILED -> uiText("未能接上，已保留前段。", "Could not join the next part. The earlier content was kept.")
 }
