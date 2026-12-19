@@ -1,6 +1,6 @@
 <resources>
     <string name="app_subtitle">离线长截图</string>
-    <string name="accessibility_service_label">MaterialLong 截图服务</string>
+    <string name="accessibility_service_label">Material Long 截图服务</string>
     <string name="accessibility_service_description">截取屏幕画面并模拟滚动，在本机拼接长图。不会读取控件树或记录按键。截图可能包含敏感信息，应用无网络权限。</string>
     <string name="about_title">帮助与设置</string>
     <string name="home_enable">开始长截图</string>
@@ -14,7 +14,7 @@
     <string name="btn_open_app_details">打开应用信息</string>
     <string name="btn_enable_service">前往设置</string>
     <string name="preflight_guide_title">开启自动截图</string>
-    <string name="preflight_guide_desc">在系统无障碍设置中找到 MaterialLong 并启用服务。</string>
+    <string name="preflight_guide_desc">在系统无障碍设置中找到 Material Long 并启用服务。</string>
     <string name="preflight_path_note">设置名称可能因系统版本而异。完成后返回应用。</string>
     <string name="preflight_privacy_note">图片在本机处理。无网络权限。</string>
     <string name="preflight_permission_use">无障碍服务用于截图和滚动。Android 10 还需要单独授予屏幕捕获权限。</string>
@@ -27,7 +27,7 @@
     <string name="accessibility_alias_services">部分系统称为「已下载的服务」。</string>
     <string name="accessibility_alias_general">部分系统将「已下载的应用」放在「通用」中。</string>
     <string name="accessibility_alias_installed_services">旧版本可能称为「已安装的服务」。</string>
-    <string name="accessibility_alias_search">名称不同时，在设置中搜索「无障碍」，找到 MaterialLong。</string>
+    <string name="accessibility_alias_search">名称不同时，在设置中搜索「无障碍」，找到 Material Long。</string>
     <string name="toast_saved">已保存到相册</string>
     <string name="toast_save_failed">保存失败，请重试</string>
     <string name="toast_share_failed">分享失败，请重试</string>
@@ -39,24 +39,24 @@
     <string name="status_service_inactive">等待设置</string>
     <string name="status_service_desc_active">打开目标页面，点悬浮球开始截图。</string>
     <string name="status_service_desc_inactive">启用截图服务后显示悬浮球。</string>
-    <string name="vendor_hint_xiaomi">在无障碍设置中打开「通用 → 已下载的应用」，选择 MaterialLong。</string>
+    <string name="vendor_hint_xiaomi">在无障碍设置中打开「通用 → 已下载的应用」，选择 Material Long。</string>
     <string name="vendor_path_xiaomi">无障碍 → 通用 → 已下载的应用 → %1$s</string>
     <string name="accessibility_list_xiaomi">通用 → 已下载的应用</string>
-    <string name="vendor_hint_oppo">在无障碍设置中打开「已下载的应用」，选择 MaterialLong。</string>
+    <string name="vendor_hint_oppo">在无障碍设置中打开「已下载的应用」，选择 Material Long。</string>
     <string name="vendor_path_oppo">无障碍 → 已下载的应用 → %1$s</string>
     <string name="accessibility_list_oppo">已下载的应用</string>
-    <string name="vendor_hint_vivo">在无障碍设置中打开「已下载的应用」，选择 MaterialLong。</string>
+    <string name="vendor_hint_vivo">在无障碍设置中打开「已下载的应用」，选择 Material Long。</string>
     <string name="vendor_path_vivo">无障碍 → 已下载的应用 → %1$s</string>
     <string name="accessibility_list_vivo">已下载的应用</string>
-    <string name="vendor_hint_huawei">在无障碍设置中打开「已安装的服务」，选择 MaterialLong。</string>
+    <string name="vendor_hint_huawei">在无障碍设置中打开「已安装的服务」，选择 Material Long。</string>
     <string name="vendor_path_huawei">无障碍 → 已安装的服务 → %1$s</string>
     <string name="accessibility_list_huawei">已安装的服务</string>
-    <string name="vendor_hint_honor">在无障碍设置中打开「已安装的服务」，选择 MaterialLong。</string>
+    <string name="vendor_hint_honor">在无障碍设置中打开「已安装的服务」，选择 Material Long。</string>
     <string name="vendor_path_honor">无障碍 → 已安装的服务 → %1$s</string>
-    <string name="vendor_hint_samsung">在无障碍设置中打开「已安装的应用程序」，选择 MaterialLong。</string>
+    <string name="vendor_hint_samsung">在无障碍设置中打开「已安装的应用程序」，选择 Material Long。</string>
     <string name="vendor_path_samsung">无障碍 → 已安装的应用程序 → %1$s</string>
     <string name="accessibility_list_samsung">已安装的应用程序</string>
-    <string name="vendor_hint_aosp">在无障碍设置中打开「已下载的应用」，选择 MaterialLong。</string>
+    <string name="vendor_hint_aosp">在无障碍设置中打开「已下载的应用」，选择 Material Long。</string>
     <string name="vendor_path_aosp">无障碍 → 已下载的应用 → %1$s</string>
     <string name="accessibility_list_android">已下载的应用</string>
 </resources>

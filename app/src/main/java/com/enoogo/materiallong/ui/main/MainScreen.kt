@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.Icon
 import androidx.compose.ui.res.painterResource
-import androidx.compose.material3.Surface
 import androidx.compose.material3.FilledTonalButton
 import com.enoogo.materiallong.platform.AccessibilityHelpState
 import com.enoogo.materiallong.platform.RestrictionStatus
@@ -34,7 +33,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -73,7 +71,12 @@ import com.enoogo.materiallong.ui.common.MaterialLongPrimaryButton
 import com.enoogo.materiallong.ui.main.components.AboutBottomSheet
 import com.enoogo.materiallong.ui.main.components.CaptureModeSelector
 import com.enoogo.materiallong.ui.main.components.MainTopBar
-import com.enoogo.materiallong.ui.main.components.HomeEmptyHero
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntRect
+import com.enoogo.materiallong.platform.CaptureRegionStore
+import com.enoogo.materiallong.ui.main.components.CaptureAreaPreview
 import com.enoogo.materiallong.ui.preview.PreviewChunk
 import com.enoogo.materiallong.ui.preview.PreviewTileCache
 import kotlin.math.roundToInt
@@ -131,10 +134,14 @@ fun MainScreen(
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { MainTopBar(onShowAbout = { showAbout = true }) },
+        topBar = {
+            MainTopBar(onShowAbout = { showAbout = true }, onAddTile =
+                if (!currentDraft && !busy && captureMode == CaptureMode.AUTO && Build.VERSION.SDK_INT >= 33)
+                    onAddTile else null)
+        },
         bottomBar = {
             Box(Modifier.fillMaxWidth().navigationBarsPadding(), contentAlignment = Alignment.Center) {
-                Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+                Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     CaptureModeSelector(captureMode, !modeBusy, onSelectCaptureMode)
                     MaterialLongPrimaryButton(
@@ -162,10 +169,10 @@ fun MainScreen(
             val thumbnailHeight = (maxHeight - 150.dp).coerceIn(164.dp, 320.dp)
             Column(
                 Modifier.widthIn(max = 560.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-                    .heightIn(min = if (currentDraft) 0.dp else maxHeight)
-                    .padding(horizontal = 24.dp).padding(top = 8.dp, bottom = 16.dp),
+                    .heightIn(min = if (currentDraft) 0.dp else maxHeight.coerceAtLeast(500.dp))
+                    .padding(horizontal = 20.dp).padding(vertical = 6.dp),
                 verticalArrangement = if (currentDraft) Arrangement.spacedBy(16.dp)
-                    else Arrangement.spacedBy(16.dp, Alignment.Top),
+                    else Arrangement.spacedBy(8.dp, Alignment.Top),
                 horizontalAlignment = if (currentDraft) Alignment.Start else Alignment.CenterHorizontally
             ) {
                 if (currentDraft) {
@@ -191,67 +198,42 @@ fun MainScreen(
                     }
                 } else {
                     val colors = MaterialTheme.colorScheme
-                    val auto = captureMode == CaptureMode.AUTO
-                    Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.primaryContainer) {
-                        Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 8.dp, top = 14.dp, bottom = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1.55f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(if (auto) uiText("自动长截图", "Automatic capture") else uiText("手动长截图", "Manual capture"),
-                                    style = MaterialTheme.typography.headlineSmall)
-                                Text(when {
-                                    !auto -> uiText("向上滑动后稍停，等待画面稳定，再继续滑动。", "Swipe up and pause after each scroll to join the next section.")
-                                    !ready -> uiText("开启无障碍服务后，MaterialLong 可自动滚动页面并拼接长图。", "Enable accessibility to scroll and capture the page automatically.")
-                                    else -> uiText("打开目标页面，点悬浮球或快捷设置中的 MaterialLong 磁贴。", "Open a page and tap the floating button or the MaterialLong tile.")
-                                }, style = MaterialTheme.typography.bodyMedium)
-                            }
-                            HomeEmptyHero(Modifier.weight(1f), if (busy) null else onEditCaptureRegion)
+                    val context = LocalContext.current
+                    val frame = remember(context, LocalConfiguration.current) { CaptureRegionStore.fullFrame(context) }
+                    val area = if (captureRegionRight > captureRegionLeft && captureRegionBottom > captureRegionTop)
+                        IntRect(captureRegionLeft, captureRegionTop, captureRegionRight, captureRegionBottom)
+                    else IntRect(0, 0, frame.width(), frame.height())
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(painterResource(R.drawable.ic_area), null, tint = colors.primary, modifier = Modifier.size(20.dp))
+                        Text(uiText("截图范围", "Capture area"), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        Text("${area.width} × ${area.height} px", style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CoordinateField(uiText("左", "Left"), area.left, !busy, Modifier.weight(1f)) {
+                            onCaptureRegionEdited(it.coerceAtMost(area.right - CaptureRegionStore.MIN_SIZE_PX),
+                                area.top, area.right, area.bottom)
+                        }
+                        CoordinateField(uiText("上", "Top"), area.top, !busy, Modifier.weight(1f)) {
+                            onCaptureRegionEdited(area.left, it.coerceAtMost(area.bottom - CaptureRegionStore.MIN_SIZE_PX),
+                                area.right, area.bottom)
+                        }
+                        CoordinateField(uiText("右", "Right"), area.right, !busy, Modifier.weight(1f)) {
+                            onCaptureRegionEdited(area.left, area.top, it, area.bottom)
+                        }
+                        CoordinateField(uiText("下", "Bottom"), area.bottom, !busy, Modifier.weight(1f)) {
+                            onCaptureRegionEdited(area.left, area.top, area.right, it)
                         }
                     }
-                    Surface(color = colors.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge) {
-                        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Icon(painterResource(R.drawable.ic_area), null, tint = colors.primary)
-                                Column {
-                                    Text(uiText("截图范围", "Capture area"), style = MaterialTheme.typography.titleMedium)
-                                    Text("${captureRegionRight - captureRegionLeft} × ${captureRegionBottom - captureRegionTop} px",
-                                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                                }
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                CoordinateField(uiText("左", "Left"), captureRegionLeft, Modifier.weight(1f)) {
-                                    onCaptureRegionEdited(it, captureRegionTop, captureRegionRight, captureRegionBottom)
-                                }
-                                CoordinateField(uiText("上", "Top"), captureRegionTop, Modifier.weight(1f)) {
-                                    onCaptureRegionEdited(captureRegionLeft, it, captureRegionRight, captureRegionBottom)
-                                }
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                CoordinateField(uiText("右", "Right"), captureRegionRight, Modifier.weight(1f)) {
-                                    onCaptureRegionEdited(captureRegionLeft, captureRegionTop, it, captureRegionBottom)
-                                }
-                                CoordinateField(uiText("下", "Bottom"), captureRegionBottom, Modifier.weight(1f)) {
-                                    onCaptureRegionEdited(captureRegionLeft, captureRegionTop, captureRegionRight, it)
-                                }
-                            }
-                            FilledTonalButton(onClick = onEditCaptureRegion, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                                Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(uiText("框选截图范围", "Set capture area"))
-                            }
-                        }
+                    FilledTonalButton(onClick = onEditCaptureRegion, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                        Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(uiText("框选截图范围", "Set capture area"))
                     }
-                    if (auto && Build.VERSION.SDK_INT >= 33) {
-                        Surface(onClick = onAddTile, enabled = !busy, shape = MaterialTheme.shapes.large,
-                            color = colors.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
-                            Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Icon(painterResource(R.drawable.ic_quick_settings), null)
-                                Text(uiText("添加快捷设置磁贴", "Add Quick Settings tile"),
-                                    Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                                Icon(painterResource(R.drawable.ic_add), null)
-                            }
-                        }
+                    CaptureAreaPreview(IntSize(frame.width(), frame.height()), area, !busy,
+                        Modifier.weight(1f).fillMaxWidth()) {
+                        onCaptureRegionEdited(it.left, it.top, it.right, it.bottom)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(painterResource(R.drawable.ic_lock), null, Modifier.size(16.dp), tint = colors.tertiary)
@@ -335,8 +317,8 @@ private fun DraftThumbnail(draft: Draft, modifier: Modifier) {
     }
 }
 
-@Preview(name = "MaterialLong", showBackground = true)
-@Preview(name = "MaterialLong深色", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Material Long", showBackground = true)
+@Preview(name = "Material Long深色", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun PreviewHome() {
     MaterialLongTheme {
@@ -351,13 +333,12 @@ private fun PreviewHome() {
 
 
 @Composable
-private fun CoordinateField(label: String, value: Int, modifier: Modifier, onCommit: (Int) -> Unit) {
+private fun CoordinateField(label: String, value: Int, enabled: Boolean, modifier: Modifier, onCommit: (Int) -> Unit) {
     var text by remember { mutableStateOf(value.toString()) }
-    LaunchedEffect(value) {
-        if (text.toIntOrNull() != value) text = value.toString()
-    }
+    var focused by remember { mutableStateOf(false) }
     androidx.compose.material3.OutlinedTextField(
-        value = text,
+        enabled = enabled,
+        value = if (focused) text else value.toString(),
         onValueChange = { input ->
             if (input.length <= 7 && input.all { it.isDigit() }) {
                 text = input
@@ -365,11 +346,14 @@ private fun CoordinateField(label: String, value: Int, modifier: Modifier, onCom
             }
         },
         singleLine = true,
-        textStyle = MaterialTheme.typography.bodyLarge,
+        textStyle = MaterialTheme.typography.bodyMedium,
         shape = MaterialTheme.shapes.medium,
-        label = { Text(label) },
+        label = { Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
             keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-        modifier = modifier
+        modifier = modifier.onFocusChanged {
+            if (it.isFocused && !focused) text = value.toString()
+            focused = it.isFocused
+        }
     )
 }

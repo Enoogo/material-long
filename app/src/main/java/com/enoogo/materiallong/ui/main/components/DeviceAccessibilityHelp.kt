@@ -49,7 +49,7 @@ internal fun DeviceAccessibilityHelp(
     }
     val description = when (state.status) {
         AccessibilityHelpStatus.CONNECTED -> uiText("无障碍服务已连接。", "The accessibility service is connected.")
-        AccessibilityHelpStatus.NOT_CONNECTED -> uiText("开关已开启，服务尚未连接。请在设置中关闭MaterialLong，再重新开启。", "The switch is on but the service is not connected. Turn MaterialLong off in Settings, then on again.")
+        AccessibilityHelpStatus.NOT_CONNECTED -> uiText("开关已开启，服务尚未连接。请在设置中关闭Material Long，再重新开启。", "The switch is on but the service is not connected. Turn Material Long off in Settings, then on again.")
         AccessibilityHelpStatus.RESTRICTED -> uiText("系统限制了此权限。先在应用信息中解除，再回来开启。", "The system has restricted this permission. Allow it in app information, then return to enable the service.")
         AccessibilityHelpStatus.OFF -> uiText("用于自动滚动、截取画面和显示悬浮球。", "Used to scroll, capture screen images and show controls.")
     }
@@ -92,7 +92,7 @@ internal fun DeviceAccessibilityHelp(
                 }
             }
             if (!connected && !disconnected) {
-                ExpandableSection(uiText("找不到MaterialLong？", "Cannot find MaterialLong?")) {
+                ExpandableSection(uiText("找不到Material Long？", "Cannot find Material Long?")) {
                     DeviceAccessibilitySteps(vendor)
                 }
             }
@@ -133,7 +133,7 @@ internal fun DeviceAccessibilitySteps(vendor: DeviceVendor) {
 
 @Composable
 private fun RestrictedAccessSteps() {
-    HelpStep(1, uiText("打开MaterialLong的应用信息", "Open app information for MaterialLong"))
+    HelpStep(1, uiText("打开Material Long的应用信息", "Open app information for Material Long"))
     HelpStep(2, uiText("更多 → 允许受限制的设置", "More → Allow restricted settings"))
     HelpStep(3, uiText("按系统提示验证，再返回开启", "Follow the verification prompt, then return to enable"))
     Text(uiText("没有此项时，以系统提示为准；也可使用自己滑动。", "If this option is missing, follow the system prompt or use manual capture."),

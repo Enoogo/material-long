@@ -54,6 +54,21 @@ class ManualMaterialLongEngineTest {
         OverlapMatcher(templateHeight = 100, maxSearchRange = 250), controller,
         TileStore(temp.root, chunkTargetHeight = 500), capturer, minimumFreeStorageBytes = reserve)
 
+    @Test fun `first footer gives way to content below a fixed header`() = runTest {
+        val page = pattern(height + 390)
+        fun frame(offset: Int) = slice(page, offset).also {
+            page.pixels.copyInto(it.pixels, endIndex = 64 * width)
+            if (offset == 0) it.pixels.fill(0xff224466.toInt(), (height - 94) * width)
+        }
+        val capturer = Samples(listOf(0, 136, 136, 390, 390).map(::frame))
+        val engine = engine(capturer)
+        capturer.onSample = { if (it >= 7) engine.stop() }
+        val tiles = engine.startManualWeaving(onProgress = { if (it.frameCount == 3) engine.stop() })
+        assertEquals(page.height, tiles.sumOf { it.height })
+        val stitched = pixels(tiles)
+        page.pixels.forEachIndexed { i, color -> assertEquals("pixel $i", color, stitched[i]) }
+    }
+
     @Test fun `stationary and absent buffers remain active without increasing progress`() = runTest {
         val first = pattern(height)
         val capturer = Samples(List(8) { first })

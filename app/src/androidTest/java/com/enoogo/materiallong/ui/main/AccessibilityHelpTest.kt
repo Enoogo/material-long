@@ -73,9 +73,9 @@ class AccessibilityHelpTest {
         for ((index, device) in devices.withIndex()) {
             compose.runOnIdle { selected.intValue = index }
             compose.onNodeWithText("${device.name} · Android 10").assertIsDisplayed()
-            compose.onNodeWithText("找不到MaterialLong？").performScrollTo().performClick()
+            compose.onNodeWithText("找不到Material Long？").performScrollTo().performClick()
             compose.onNodeWithText("打开「${device.list}」").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("选择「MaterialLong」，开启服务").assertIsDisplayed()
+            compose.onNodeWithText("选择「Material Long」，开启服务").assertIsDisplayed()
             compose.onNodeWithText("选择系统").assertDoesNotExist()
             compose.onNodeWithText("选择品牌").assertDoesNotExist()
             screenshot("guide-${device.file}")
@@ -114,7 +114,7 @@ class AccessibilityHelpTest {
 
         compose.runOnIdle { state.value = AccessibilityHelpState.resolve(true, true, RestrictionStatus.BLOCKED, 35) }
         compose.onNodeWithText("已开启").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("找不到MaterialLong？").assertDoesNotExist()
+        compose.onNodeWithText("找不到Material Long？").assertDoesNotExist()
         compose.onNodeWithText("开关无法开启？").assertDoesNotExist()
         compose.onNodeWithText("打开应用信息").assertDoesNotExist()
         compose.onNodeWithText("使用自己滑动").assertDoesNotExist()
@@ -152,7 +152,7 @@ class AccessibilityHelpTest {
         compose.onNodeWithText("帮助").performClick()
         compose.onNodeWithText("自己滑动无需开启无障碍。").assertIsDisplayed()
         compose.onNodeWithText("前往设置").assertDoesNotExist()
-        compose.onNodeWithText("找不到MaterialLong？").assertDoesNotExist()
+        compose.onNodeWithText("找不到Material Long？").assertDoesNotExist()
         screenshot("manual-no-accessibility")
     }
 

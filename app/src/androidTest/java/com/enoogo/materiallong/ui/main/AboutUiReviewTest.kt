@@ -93,7 +93,7 @@ class AboutUiReviewTest {
                 val updates = "GitHub · Enoogo/material-long"
                 compose.onNodeWithText(if (english) "Privacy and about" else "隐私与关于").assertDoesNotExist()
                 compose.onNodeWithText(about).performScrollTo().performClick()
-                compose.onNodeWithText(if (english) "MaterialLong" else "MaterialLong").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithText(if (english) "Material Long" else "Material Long").performScrollTo().assertIsDisplayed()
                 compose.onNodeWithText(version).performScrollTo().assertIsDisplayed()
                 compose.onNodeWithText(if (english) "Open source. No ads. Images stay on your device."
                     else "开源，无广告。截图仅在本机处理。")

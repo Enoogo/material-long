@@ -62,6 +62,15 @@ public class CaptureFixtureActivity extends Activity {
             footer.setText("Fixed footer · retained once"); footer.setTextSize(18);
             footer.setBackgroundColor(Color.rgb(223, 233, 227));
             root.addView(footer, new LinearLayout.LayoutParams(-1, (int)(64 * density)));
+            if (getIntent().getBooleanExtra("hideFooter", false)) {
+                // Keep both bars fully visible on edge-to-edge Android 15 windows.
+                root.setFitsSystemWindows(true);
+                footer.setText("First frame only");
+                footer.setBackgroundColor(Color.rgb(238, 85, 120));
+                scroll.setOnScrollChangeListener((view, x, y, oldX, oldY) -> {
+                    if (y > 0) footer.setVisibility(View.GONE);
+                });
+            }
             setContentView(root);
         } else setContentView(scroll);
     }

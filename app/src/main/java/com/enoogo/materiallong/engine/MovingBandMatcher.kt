@@ -9,7 +9,7 @@ import kotlin.math.abs
  * identical list divider cannot vote for a displacement by itself.
  */
 internal object MovingBandMatcher {
-    data class Band(val top: Int, val bottom: Int, val delta: Int, val error: Float)
+    data class Band(val top: Int, val bottom: Int, val delta: Int, val error: Float, val trimmedTail: Boolean)
     private const val COLS = 32
 
     private fun distance(a: Int, b: Int): Int = maxOf(
@@ -86,7 +86,9 @@ internal object MovingBandMatcher {
         val coarseStep = maxOf(1, span / 160)
         val scores = FloatArray(maxShift + 1)
         val errors = FloatArray(scores.size)
+        val cuts = IntArray(scores.size) { bottom }
         fun score(d: Int, step: Int) {
+            cuts[d] = bottom
             scores[d] = 0f
             var samples = 0
             var good = 0
@@ -94,6 +96,16 @@ internal object MovingBandMatcher {
             var firstGood = bottom
             var lastGood = 0
             var residual = 0
+            // A footer can slide away with the first swipe. It then changes at zero
+            // shift AND at the true shift. Track a supported prefix of the overlap
+            // before that conflicting tail, without ignoring any interior rows.
+            val earliestCut = maxOf(bottom - changes.size / 3, top + d + minShared)
+            var bestSupport = 0
+            var prefixScore = 0f
+            var prefixError = 0f
+            var prefixEnd = bottom
+            var prefixSamples = 0
+            var prefixGood = 0
             for (y in top + d until bottom step step) {
                 var mask = changes[y] or changes[y - d]
                 if (mask == 0) continue
@@ -113,7 +125,27 @@ internal object MovingBandMatcher {
                     firstGood = minOf(firstGood, y)
                     lastGood = y
                     inlierRows++
+                    if (y + 1 >= earliestCut && inlierRows >= 6 && lastGood - firstGood >= minShared / 2 &&
+                        good >= 32 && good >= samples * 0.92f) {
+                        // Prefer a longer consensus over a short accidental perfect match.
+                        val support = good - 4 * (samples - good)
+                        if (support > bestSupport) {
+                            bestSupport = support
+                            prefixEnd = y + 1
+                            prefixSamples = samples
+                            prefixGood = good
+                            prefixError = residual.toFloat() / good
+                            prefixScore = good.toFloat() / samples - prefixError * 0.012f
+                        }
+                    }
                 }
+            }
+            val tailSamples = samples - prefixSamples
+            if (prefixEnd < bottom && tailSamples >= 8 && (good - prefixGood) * 4 < tailSamples * 3) {
+                cuts[d] = prefixEnd
+                errors[d] = prefixError
+                scores[d] = prefixScore
+                return
             }
             if (inlierRows < 6 || lastGood - firstGood < minShared / 2 ||
                 good < 32 || good < samples * 0.80f) return
@@ -142,6 +174,11 @@ internal object MovingBandMatcher {
             if (abs(d - best) > 4 && scores[d] >= peak - 0.003f &&
                 (expected == null || abs(best - expected) > maxOf(24, expected / 8))) return null
         }
-        return Band(top, bottom, best, errors[best])
+        val end = cuts[best]
+        // Cut inside the shared body rather than on a possible footer shadow.
+        // The engine holds the remaining rows back and emits the LAST frame's
+        // tail once. This also restores the content exposed by a disappearing bar.
+        val seam = if (end == bottom) end else end - (end - top - best) / 8
+        return Band(top, seam, best, errors[best], end < bottom)
     }
 }

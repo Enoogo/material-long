@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/logo.svg" width="104" alt="MaterialLong 的笑脸卷纸图标">
+  <img src="docs/logo.svg" width="104" alt="Material Long 的笑脸卷纸图标">
 </p>
 
-<h1 align="center">MaterialLong</h1>
+<h1 align="center">Material Long</h1>
 <p align="center">把滚动列表接成一张 PNG，固定页头和底栏各留一次。</p>
 <p align="center">Android 10+　·　Material Design 3　·　中英文界面　·　离线处理</p>
 
@@ -14,16 +14,23 @@
 
 ## 第一次截图
 
-1. 打开 MaterialLong，选 **自动滚动**，点 **开始长截图**。按系统提示开启 MaterialLong 无障碍服务。
+1. 打开 Material Long，选 **自动滚动**，点 **开始长截图**。按系统提示开启 Material Long 无障碍服务。
 2. 打开要截取的页面，停在希望保留的第一行。点悬浮球开始，或用下文的快捷设置磁贴。
 3. 应用逐段滚动。到达底部后自动结束，也可以随时点 **结束**。
 4. 在预览中双指缩放，拖动查看接缝。需要裁剪时拖动四角，点 **应用**。点 **保存** 将 PNG 写入 `Pictures/MaterialLong/`，或点 **分享**。
 
 **自己滑动** 模式适合需要控制节奏的页面。按提示允许悬浮球和系统屏幕捕获，打开目标页面后开始。每次上滑一小段，保留一部分上一屏的内容，松手稍停。出现「未接上」时向下滑回一点再停住。手动滚动无需开启无障碍服务。
 
+## 设定截图范围
+
+- 首页四个输入框使用屏幕像素坐标。下方示意图按实际屏幕等比缩放，例如 1080 × 2424。默认范围排除底部导航栏。
+- 实心点表示当前角点，默认选中右下角。点左上角可切换。直接拖动角点可快速框选，四个输入框同步更新。
+- 在预览空白处拖动可微调选中点。滑条从 5× 到 50×，默认 10×。手指沿一个方向累计移动 10 个屏幕像素，坐标就改变 1 个像素。宽和高至少各保留 48 像素。
+- 点 **框选截图范围** 打开悬浮面板。在面板和四个边缘手柄之外可正常切换应用、点击或滚动。拖动标题可移动面板，点箭头可收起面板并隐藏手柄。点 **完成** 保存，或点 **取消** 退出。
+
 ## 自动滚动中断排查
 
-1.1.1 在自动滚动期间通过悬浮控件保持亮屏。系统取图超时、限频或像素读取失败时，会停在当前位置，最多再试 3 次。手势被取消后先检查实际位移，页面已经移动时直接拼接。系统明确拒绝授权或页面禁止截图时会停止并保留已有内容。
+自动滚动期间，应用通过悬浮控件保持亮屏。系统取图超时、限频或像素读取失败时，会停在当前位置，最多再试 3 次。手势被取消后先检查实际位移，页面已经移动时直接拼接。系统明确拒绝授权或页面禁止截图时会停止并保留已有内容。
 
 若仍提前结束，请打开帮助页的 **诊断日志**，查看最后一次 `Completion` 前的 `screenshot failed`、`screenshot recovered` 或 `scroll unconfirmed`。其中 `androidCode` 是系统返回的截图错误码。旧版的“截图权限失效”也可能指暂时取不到画面。
 
@@ -36,12 +43,16 @@
 
 ## 从快捷设置启动
 
-在 Android 13 及以上，选 **自动滚动**，点 **添加快捷设置磁贴**，在系统提示中确认。也可以下拉快捷设置，打开编辑界面，拖入 **MaterialLong**。
+在 Android 13 及以上，选 **自动滚动**，点右上角帮助按钮旁的 **添加快捷设置磁贴** 图标，在系统提示中确认。也可以下拉快捷设置，打开编辑界面，拖入 **Material Long**。
 
 - 在目标页面点磁贴，系统收起面板后开始截图。磁贴和悬浮球都不会模拟上划来关面板。
 - 磁贴灰显时，检查是否处于自动模式、无障碍服务是否已连接，以及是否正在截图或编辑区域。Android 10 还需要屏幕捕获授权。
 - 退出预览会保留未保存的草稿。再次启动时会先打开这张草稿。要替换它，请在首页点 **新建截图 → 放弃并新建**，或先保存。
 - 不需要 Shizuku 或 Root。磁贴使用 Android 的 [TileService](https://developer.android.com/reference/android/service/quicksettings/TileService#startActivityAndCollapse(android.app.PendingIntent))，Android 14 起通过不可变 PendingIntent 打开无界面入口。入口立即结束，独立于预览任务。
+
+## 固定页头和滚动时消失的底栏
+
+有些页面首屏的底栏会在第一次上滑后收起。自动和手动模式会从两帧共同可见的正文中选择接缝，跳过首屏浮在正文上的底栏。后续画面确认下方出现更多正文时，应用会先写入这段内容，再接上新的行。一直固定的底栏只在长图末尾保留一次。
 
 ## 上半屏固定，只有下方能滚动
 
@@ -66,7 +77,7 @@
 
 ## 构建与验证
 
-版本 `1.1.1`，版本号 `28`，发布包名 `com.enoogo.materiallong`。项目基于 Lianye NavFix 0.1.24，可与原包并存。需要 JDK 17、Android SDK Platform 35 和 Build Tools 35.0.0。设置 `ANDROID_HOME` 或在根目录的 `local.properties` 配置 `sdk.dir`。
+版本 `1.2.0`，版本号 `29`，发布包名 `com.enoogo.materiallong`。项目基于 Lianye NavFix 0.1.24，可与原包并存。需要 JDK 17、Android SDK Platform 35 和 Build Tools 35.0.0。设置 `ANDROID_HOME` 或在根目录的 `local.properties` 配置 `sdk.dir`。
 
 在 Windows PowerShell 运行以下命令。
 
@@ -75,7 +86,7 @@
 .\gradlew.bat assembleRelease -PlocalTestSigning=true
 ```
 
-本地测试包输出到 `app/build/outputs/apk/release/app-release.apk`。以上参数使用 Android 调试证书签署经过 R8 优化的 Release 构建。**不要将测试证书用于公开发行。** 正式发布时去掉该参数，通过环境变量或本机的 `local.properties` 提供 `storeFile`、`storePassword`、`keyAlias` 和 `keyPassword`。未配置签名时生成未签名的 Release 包。不同签名通常无法覆盖安装，切换前请先导出需要保留的草稿。
+本地测试包输出到 `app/build/outputs/apk/release/app-release.apk`。以上参数使用 Android 调试证书签署经过 R8 优化的 Release 构建。1.2.0 的 GitHub 安装包沿用 1.1.1 的调试签名以便覆盖安装。独立发布建议使用自己保管的正式证书。正式发布时去掉该参数，通过环境变量或本机的 `local.properties` 提供 `storeFile`、`storePassword`、`keyAlias` 和 `keyPassword`。未配置签名时生成未签名的 Release 包。不同签名通常无法覆盖安装，切换前请先导出需要保留的草稿。
 
 可选的界面渲染测试单独运行，输出目录为 `app/build/screenshots/`。
 
@@ -87,8 +98,9 @@
 
 - [超长图测试](app/src/test/java/com/enoogo/materiallong/engine/LongCaptureTest.kt) 模拟 1080 × 2365 视口，重放 44 次滑动，在 31,571 像素处连续模拟三次取图失败，再模拟页面暂停和手势取消，恢复后拼接到 120,123 像素。重新读取草稿并导出一张 PNG，逐行核对左、中、右三个像素。另测随机像素跨块裁剪和分片截断。
 
-- [逐行拼接测试](app/src/test/java/com/enoogo/materiallong/engine/FullHeightStitchTest.kt) 覆盖 1080 × 2400 画面、固定上方 1420 像素和底部 135 像素，以及末段不满一次滑动的情况。
+- [逐行拼接测试](app/src/test/java/com/enoogo/materiallong/engine/FullHeightStitchTest.kt) 覆盖 1080 × 2400 画面、固定页头与底栏、首屏底栏消失和末段短距离滚动。
 - [局部滚动测试](app/src/test/java/com/enoogo/materiallong/engine/MovingBandMatcherTest.kt) 覆盖顶部动画、稀疏文字、重复分隔线、带行填充的像素缓冲和小位移。另有[离线设备样本](app/src/test/resources/README.md)用于验证重复段落和跳页。
+- [示意图坐标测试](app/src/test/java/com/enoogo/materiallong/ui/main/AreaTransformTest.kt) 检查 1080 × 2424 的缩放、两角约束及 5× 到 50× 每档正反向的像素位移。
 - [界面测试](tools/render/HomeRenderTest.java) 渲染首页并检查无界面入口连续启动两次均会结束。[预览测试](tools/render/PreviewRenderTest.kt) 检查压缩草稿的加载、保存与放弃按钮的尺寸、取消和确认放弃。界面测试无法验证 SystemUI 的实际动画或目标应用如何响应手势。
 
 ### Pixel 9a 真机验收清单

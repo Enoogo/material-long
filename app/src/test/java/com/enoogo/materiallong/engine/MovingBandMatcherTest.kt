@@ -66,6 +66,32 @@ class MovingBandMatcherTest {
         }
     }
 
+    @Test fun paleFooterOverSparseListWithSystemBar() {
+        val width = 320
+        fun screen(offset: Int) = PixelSlice(IntArray(width * 1200) { i ->
+            val y = i / width
+            val x = i % width
+            val row = y + offset
+            val item = row / 84
+            when {
+                y < 180 || y >= 1160 -> 0xff343442.toInt()
+                offset == 0 && y >= 1000 -> if (y in 1050..1090 && x % 80 in 30..50)
+                    0xff656588.toInt() else -1
+                row % 84 in 20..44 && x in 12..(130 + item * 31 % 150) &&
+                    (x + item * 11) % 15 < 7 -> 0xff172635.toInt()
+                else -> -1
+            }
+        }, width, 1200)
+        for (d in listOf(190, 337, 448)) {
+            val result = matcher.match(screen(0), screen(d), expectedDeltaY = d)
+            assertEquals(d, result.deltaY)
+            assertTrue("d=$d cut=${result.movingBottom}", result.movingBottom in (180 + d)..1000)
+            val manual = ManualFrameAnalyzer(matcher)
+            assertEquals(ManualFrameAnalyzer.Motion.Forward(d), manual.analyze(screen(0), screen(d)))
+            assertTrue(manual.scrollingBottom in (180 + d)..1000)
+        }
+    }
+
     @Test fun noMotionCannotAdvanceEvenWithPreviousStroke() {
         val first = frame(35, 705)
         val result = matcher.match(first, frame(35, 705), priorDeltaY = 310, expectedDeltaY = 330)

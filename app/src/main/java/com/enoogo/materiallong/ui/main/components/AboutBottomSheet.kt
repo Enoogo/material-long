@@ -111,7 +111,7 @@ fun AboutSheetContent(
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(if (captureMode == CaptureMode.MANUAL)
                 uiText("按指引向上滑，松手稍停。截够后点「结束」。", "Swipe up along the guide, release and pause. Tap Finish when you have enough.")
-                else uiText("MaterialLong会自动滚动。截够后点「结束」。", "MaterialLong scrolls automatically. Tap Finish when you have enough."),
+                else uiText("Material Long会自动滚动。截够后点「结束」。", "Material Long scrolls automatically. Tap Finish when you have enough."),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (captureMode == CaptureMode.AUTO) {

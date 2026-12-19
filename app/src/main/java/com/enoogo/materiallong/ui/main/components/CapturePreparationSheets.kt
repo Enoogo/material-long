@@ -44,8 +44,8 @@ fun AutomaticCapturePreparationSheet(
                 style = MaterialTheme.typography.titleLarge)
             Text(
                 if (needsProjection) uiText("Android 10 需要本次屏幕捕获授权，才能截取画面。", "Android 10 needs screen capture authorization for this session.")
-                else if (restricted) uiText("先在MaterialLong的应用信息中允许受限制的设置，再返回开启无障碍。", "Allow restricted settings in app information for MaterialLong, then return to enable accessibility.")
-                else if (disconnected) uiText("开关已开启，服务尚未连接。请在设置中关闭MaterialLong，再重新开启。", "The switch is on but the service is not connected. Turn MaterialLong off in Settings, then on again.")
+                else if (restricted) uiText("先在Material Long的应用信息中允许受限制的设置，再返回开启无障碍。", "Allow restricted settings in app information for Material Long, then return to enable accessibility.")
+                else if (disconnected) uiText("开关已开启，服务尚未连接。请在设置中关闭Material Long，再重新开启。", "The switch is on but the service is not connected. Turn Material Long off in Settings, then on again.")
                 else uiText("开启无障碍后自动滚动，图片在本机处理。", "Enable accessibility to scroll automatically. Images stay on this device."),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
             )

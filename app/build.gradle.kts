@@ -24,8 +24,8 @@ android {
         applicationId = "com.enoogo.materiallong"
         minSdk = 29
         targetSdk = 35
-        versionCode = 28
-        versionName = "1.1.1"
+        versionCode = 29
+        versionName = "1.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

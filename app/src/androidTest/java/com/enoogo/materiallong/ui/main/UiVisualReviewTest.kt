@@ -82,7 +82,7 @@ class UiVisualReviewTest {
         screenshot("home-light")
         compose.runOnIdle { page.intValue = 1 }
         screenshot("help-auto")
-        compose.onNodeWithText("找不到MaterialLong？").performClick()
+        compose.onNodeWithText("找不到Material Long？").performClick()
         screenshot("help-path")
         compose.runOnIdle { page.intValue = 0 }
         compose.onNodeWithText("开始长截图").performClick()

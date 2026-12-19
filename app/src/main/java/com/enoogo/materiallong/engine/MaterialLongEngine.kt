@@ -184,7 +184,7 @@ class MaterialLongEngine(
                     bottomBarHeight = bottomBarHeight,
                     consecutiveStationaryCount = consecutiveStationaryCount,
                     consecutiveDynamicCount = consecutiveDynamicCount,
-                    onInitialFrameWritten = { detectedHeight ->
+                    onSeamUpdated = { detectedHeight ->
                         isInitialFrameWritten = true
                         initialFrame = null
                         bottomBarHeight = detectedHeight
@@ -507,11 +507,15 @@ class MaterialLongEngine(
                             // A translucent pinned bar has changing background pixels, so
                             // same-position color alone cannot identify its whole extent.
                             val unmatchedEdge = (first.height - analyzer.scrollingBottom)
-                                .coerceIn(0, minOf(first.height / 4, 600))
+                                .coerceIn(0, first.height - motion.deltaY)
                             bottomBarHeight = maxOf(detectBottomBarHeight(first, clean, motion.deltaY), unmatchedEdge)
                             initialWritten = true
                             tileStore.appendStrip(first.crop(0, first.height - bottomBarHeight))
                             initialFrame = null
+                        } else if (bottomBarHeight > 0) {
+                            val end = minOf(analyzer.scrollingBottom,
+                                currentAnchor.height - detectBottomBarHeight(currentAnchor, clean, motion.deltaY))
+                            bottomBarHeight = extendBody(currentAnchor, bottomBarHeight, end)
                         }
                         appendIncrementStrip(clean, motion.deltaY, bottomBarHeight)
                         anchor = clean
@@ -670,7 +674,7 @@ class MaterialLongEngine(
         bottomBarHeight: Int,
         consecutiveStationaryCount: Int,
         consecutiveDynamicCount: Int,
-        onInitialFrameWritten: (Int) -> Unit,
+        onSeamUpdated: (Int) -> Unit,
         onCountersUpdated: (Int, Int, Float) -> Unit
     ): FrameStepResult {
         // Drop the oldest sample before requesting a new hardware buffer. Never
@@ -763,11 +767,15 @@ class MaterialLongEngine(
             currentBottomBarH = if (bottom != null) prevSlice.height - bottom
                 else detectBottomBarHeight(prevSlice, nextSlice, matchResult.deltaY)
             val bodyHeight = initialFrame.height - currentBottomBarH
-            onInitialFrameWritten(currentBottomBarH)
+            onSeamUpdated(currentBottomBarH)
             if (bodyHeight > 0) {
                 tileStore.appendStrip(initialFrame.crop(0, bodyHeight))
             }
             Log.i(TAG, "Initial frame written with bodyHeight=$bodyHeight, bottomBarHeight=$currentBottomBarH")
+        } else if (matchResult.deltaY > 0 && bottomBarHeight > 0 && isInitialFrameWritten) {
+            val end = matchResult.movingBottom ?: (prevSlice.height - bottomBarHeight)
+            currentBottomBarH = extendBody(prevSlice, bottomBarHeight, end)
+            if (currentBottomBarH != bottomBarHeight) onSeamUpdated(currentBottomBarH)
         }
 
         // Confirm with another controlled drag after a pause (e.g. lazy loading).
@@ -801,6 +809,19 @@ class MaterialLongEngine(
 
         appendIncrementStrip(nextSlice, matchResult.deltaY, currentBottomBarH)
         return FrameStepResult.Continue(nextSlice)
+    }
+
+    /**
+     * When the next overlap proves that the viewport has grown, release the
+     * previously deferred rows from the accepted anchor before advancing.
+     * Keeping the first, smaller viewport forever would copy the pinned header
+     * on a later long swipe. The committed height plus the held tail is unchanged.
+     */
+    private fun extendBody(anchor: PixelSlice, held: Int, confirmedEnd: Int): Int {
+        val start = anchor.height - held
+        if (confirmedEnd <= start) return held
+        tileStore.appendStrip(anchor.crop(start, confirmedEnd - start))
+        return anchor.height - confirmedEnd
     }
 
     private fun appendIncrementStrip(nextSlice: PixelSlice, deltaY: Int, bottomBarHeight: Int) {

@@ -18,6 +18,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -34,16 +35,7 @@ import com.enoogo.materiallong.platform.RegionSnapSettings
 import com.enoogo.materiallong.platform.RegionSnapSettings.Edge
 import kotlin.math.abs
 
-/**
- * Full-screen editor for the capture rectangle.
- *
- * The red frame is one physical pixel wide with the stroke drawn entirely inside the
- * rectangle, so an edge at coordinate 0 or at the display limit is still visible. The
- * rectangle therefore describes the area enclosed by the outer edge of that line.
- *
- * The floating panel can be dragged anywhere, follows the finger without animation, and
- * carries per-edge snap settings behind the gear button.
- */
+/** A pass-through outline plus independent, non-modal controls on the accessibility overlay. */
 class RegionSelectionOverlay(
     private val context: Context,
     private val windowManager: WindowManager,
@@ -59,7 +51,10 @@ class RegionSelectionOverlay(
     } else if (dark) androidx.compose.material3.darkColorScheme() else androidx.compose.material3.lightColorScheme()
     private val primary = palette.primary.toArgb()
     private val ink = palette.onSurface.toArgb()
-    private var root: FrameLayout? = null
+    private var outline: RegionBorderView? = null
+    private val handles = mutableMapOf<Edge, View>()
+    private lateinit var panelParams: WindowManager.LayoutParams
+    private var collapsed = false
     private val snapValues: MutableMap<Edge, EdgeSnap> = mutableMapOf()
     private val snapSwitches = mutableMapOf<Edge, Switch>()
     private val thresholdInputs = mutableMapOf<Edge, EditText>()
@@ -74,15 +69,17 @@ class RegionSelectionOverlay(
     private var syncing = false
     private var syncingThresholds = false
 
-    val isVisible: Boolean get() = root != null
+    val isVisible: Boolean get() = outline != null
 
-    private val params = WindowManager.LayoutParams().apply {
+    private fun windowParams() = WindowManager.LayoutParams().apply {
         type = windowType
         format = PixelFormat.TRANSLUCENT
         flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
-        gravity = Gravity.TOP or Gravity.START
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        gravity = Gravity.TOP or Gravity.LEFT
         width = WindowManager.LayoutParams.MATCH_PARENT
         height = WindowManager.LayoutParams.MATCH_PARENT
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -100,45 +97,144 @@ class RegionSelectionOverlay(
     }
 
     fun show() {
-        if (root != null) return
+        if (isVisible) return
         snapValues.clear()
         snapValues.putAll(RegionSnapSettings.load(context))
         stagedFullHeight = CaptureRegionStore.isFullHeightMode(context)
         val frame = CaptureRegionStore.fullFrame(context)
         val region = CaptureRegionStore.load(context)
 
-        val container = FrameLayout(context)
         val border = RegionBorderView(context, Rect(region), frame) { snapValues[it] }
-        border.onRegionChanged = { updated -> pushToInputs(updated) }
-        container.addView(border, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
-        ))
-
+        outline = border
+        border.onRegionChanged = { updated ->
+            pushToInputs(updated)
+            updateHandles(border)
+        }
+        collapsed = false
+        settingsVisible = false
         panel = buildPanel(frame, border)
-        container.addView(panel, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.CENTER
-        ))
-
-        container.isFocusableInTouchMode = true
-        container.isFocusable = true
-
-        root = container
-        runCatching { windowManager.addView(container, params) }
-        container.requestFocus()
+        panelParams = windowParams().apply {
+            width = WindowManager.LayoutParams.WRAP_CONTENT
+            height = WindowManager.LayoutParams.WRAP_CONTENT
+            flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+            x = (frame.width() - dp(240)) / 2
+            y = frame.height() / 4
+        }
+        panel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> clampPanel() }
+        // The first tap makes this window focusable. Wait for the window manager
+        // to grant focus before asking the keyboard to show for that same tap.
+        panel.viewTreeObserver.addOnWindowFocusChangeListener { focused ->
+            if (focused) panel.post {
+                val input = panel.findFocus() as? EditText ?: return@post
+                context.getSystemService(InputMethodManager::class.java)
+                    ?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
+        try {
+            windowManager.addView(border, windowParams().apply {
+                flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            })
+            for (edge in Edge.entries) {
+                val handle = createHandle(edge, border)
+                handles[edge] = handle
+                windowManager.addView(handle, handleParams(edge, border))
+            }
+            windowManager.addView(panel, panelParams)
+        } catch (e: RuntimeException) {
+            android.util.Log.w("RegionSelection", "Could not attach editor", e)
+            hide()
+        }
     }
 
     fun hide() {
-        val view = root ?: return
-        root = null
-        runCatching { windowManager.removeView(view) }
+        val border = outline ?: return
+        outline = null
+        for (view in handles.values + listOf(panel, border)) {
+            runCatching { windowManager.removeView(view) }
+        }
+        handles.clear()
         onClosed()
     }
 
+    private fun handleParams(edge: Edge, border: RegionBorderView) = windowParams().apply {
+        val r = border.region
+        val vertical = edge == Edge.LEFT || edge == Edge.RIGHT
+        width = dp(if (vertical) 26 else 48)
+        height = dp(if (vertical) 48 else 26)
+        x = (when (edge) {
+            Edge.LEFT -> r.left
+            Edge.RIGHT -> r.right
+            else -> r.centerX()
+        } - width / 2).coerceIn(0, (border.frame.width() - width).coerceAtLeast(0))
+        y = (when (edge) {
+            Edge.TOP -> r.top
+            Edge.BOTTOM -> r.bottom
+            else -> r.centerY()
+        } - height / 2).coerceIn(0, (border.frame.height() - height).coerceAtLeast(0))
+    }
+
+    private fun updateHandles(border: RegionBorderView) {
+        if (outline !== border) return
+        handles.forEach { (edge, view) -> windowManager.updateViewLayout(view, handleParams(edge, border)) }
+    }
+
+    private fun createHandle(edge: Edge, border: RegionBorderView): View {
+        val vertical = edge == Edge.LEFT || edge == Edge.RIGHT
+        return FrameLayout(context).apply {
+            contentDescription = edge.title()
+            addView(View(context).apply {
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(6).toFloat()
+                    setColor(primary)
+                    setStroke(dp(1), Color.WHITE)
+                }
+            }, FrameLayout.LayoutParams(dp(if (vertical) 9 else 36), dp(if (vertical) 36 else 9), Gravity.CENTER))
+            var down = 0f
+            var origin = 0
+            setOnTouchListener { _, event ->
+                val finger = if (vertical) event.rawX else event.rawY
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        down = finger
+                        origin = when (edge) {
+                            Edge.LEFT -> border.region.left
+                            Edge.RIGHT -> border.region.right
+                            Edge.TOP -> border.region.top
+                            Edge.BOTTOM -> border.region.bottom
+                        }
+                    }
+                    MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP ->
+                        border.moveEdge(edge, origin + (finger - down).toInt())
+                }
+                true
+            }
+        }
+    }
+
+    // Only take keyboard focus for an explicit text edit. An outside tap belongs
+    // to the underlying app even while the editor's keyboard is open.
+    private fun editingText(active: Boolean) {
+        if (!isVisible || !panel.isAttachedToWindow) return
+        val flag = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        val updated = if (active) panelParams.flags and flag.inv() else panelParams.flags or flag
+        if (updated == panelParams.flags) return
+        if (!active) {
+            context.getSystemService(InputMethodManager::class.java)
+                ?.hideSoftInputFromWindow(panel.windowToken, 0)
+            panel.requestFocus()
+        }
+        panelParams.flags = updated
+        windowManager.updateViewLayout(panel, panelParams)
+    }
+
     private fun buildPanel(frame: Rect, border: RegionBorderView): LinearLayout {
-        val panel = LinearLayout(context).apply {
+        val panel = object : LinearLayout(context) {
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) editingText(false)
+                return super.dispatchTouchEvent(event)
+            }
+        }.apply {
+            isFocusableInTouchMode = true
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(8), dp(14), dp(10))
             background = GradientDrawable().apply {
@@ -167,6 +263,26 @@ class RegionSelectionOverlay(
             setOnClickListener { toggleSettings() }
         }
         header.addView(gear, LinearLayout.LayoutParams(dp(48), dp(48)))
+        val fold = android.widget.ImageButton(context).apply {
+            setImageResource(com.enoogo.materiallong.R.drawable.ic_chevron_down)
+            imageTintList = android.content.res.ColorStateList.valueOf(primary)
+            setBackgroundColor(Color.TRANSPARENT)
+            rotation = 180f
+            contentDescription = localized("收起", "Collapse")
+            setOnClickListener {
+                editingText(false)
+                collapsed = !collapsed
+                rotation = if (collapsed) 0f else 180f
+                contentDescription = if (collapsed) localized("展开", "Expand") else localized("收起", "Collapse")
+                val visibility = if (collapsed) View.GONE else View.VISIBLE
+                gear.visibility = visibility
+                for (i in 1 until panel.childCount) panel.getChildAt(i).visibility = visibility
+                handles.values.forEach { it.visibility = visibility }
+                title.layoutParams = LinearLayout.LayoutParams(if (collapsed) dp(100) else 0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, if (collapsed) 0f else 1f)
+            }
+        }
+        header.addView(fold, LinearLayout.LayoutParams(dp(48), dp(48)))
         makeDraggable(header)
         panel.addView(header)
 
@@ -199,7 +315,7 @@ class RegionSelectionOverlay(
         actions.addView(actionButton(localized("重置", "Reset")) {
             border.region.set(CaptureRegionStore.defaultFrame(context))
             border.invalidate()
-            pushToInputs(border.region)
+            border.onRegionChanged?.invoke(border.region)
         })
         actions.addView(spacer(6))
         actions.addView(actionButton(localized("取消", "Cancel")) { hide() })
@@ -274,6 +390,7 @@ class RegionSelectionOverlay(
             snapSwitches[edge] = toggle
             row.addView(toggle, cellParams(100, 44))
             val threshold = EditText(context).apply {
+                enableKeyboard(this)
                 setTextColor(ink)
                 setText((snapValues[edge]?.threshold ?: RegionSnapSettings.DEFAULT_THRESHOLD).toString())
                 inputType = InputType.TYPE_CLASS_NUMBER
@@ -352,21 +469,19 @@ class RegionSelectionOverlay(
     private fun makeDraggable(handle: View) {
         var startX = 0f
         var startY = 0f
-        var baseX = 0f
-        var baseY = 0f
+        var baseX = 0
+        var baseY = 0
         handle.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     startX = event.rawX
                     startY = event.rawY
-                    baseX = panel.translationX
-                    baseY = panel.translationY
+                    baseX = panelParams.x
+                    baseY = panelParams.y
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    panel.translationX = baseX + (event.rawX - startX)
-                    panel.translationY = baseY + (event.rawY - startY)
-                    clampPanel()
+                    clampPanel(baseX + (event.rawX - startX).toInt(), baseY + (event.rawY - startY).toInt())
                     true
                 }
                 else -> false
@@ -374,16 +489,21 @@ class RegionSelectionOverlay(
         }
     }
 
-    private fun clampPanel() {
-        val parent = root ?: return
-        val left = panel.left + panel.translationX
-        val top = panel.top + panel.translationY
-        val maxLeft = (parent.width - panel.width).coerceAtLeast(0).toFloat()
-        val maxTop = (parent.height - panel.height).coerceAtLeast(0).toFloat()
-        val clampedLeft = left.coerceIn(0f, maxLeft)
-        val clampedTop = top.coerceIn(0f, maxTop)
-        panel.translationX += clampedLeft - left
-        panel.translationY += clampedTop - top
+    private fun clampPanel(x: Int = panelParams.x, y: Int = panelParams.y) {
+        val frame = outline?.frame ?: return
+        val left = x.coerceIn(0, (frame.width() - panel.width).coerceAtLeast(0))
+        val top = y.coerceIn(0, (frame.height() - panel.height).coerceAtLeast(0))
+        if (panelParams.x == left && panelParams.y == top) return
+        panelParams.x = left
+        panelParams.y = top
+        windowManager.updateViewLayout(panel, panelParams)
+    }
+
+    private fun enableKeyboard(input: EditText) {
+        input.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) editingText(true)
+            false
+        }
     }
 
     private fun applyInputs(frame: Rect, border: RegionBorderView) {
@@ -394,6 +514,7 @@ class RegionSelectionOverlay(
         val updated = CaptureRegionStore.clamp(Rect(left, top, right, bottom), frame)
         border.region.set(updated)
         border.invalidate()
+        updateHandles(border)
     }
 
     private fun pushToInputs(region: Rect) {
@@ -406,6 +527,7 @@ class RegionSelectionOverlay(
     }
 
     private fun numberInput(value: Int): EditText = EditText(context).apply {
+        enableKeyboard(this)
         setTextColor(ink)
         setText(value.toString())
         inputType = InputType.TYPE_CLASS_NUMBER
@@ -501,19 +623,13 @@ class RegionSelectionOverlay(
         Edge.RIGHT -> localized("右", "Right")
     }
 
-    /**
-     * Draws the 1px red frame and turns edge drags into rectangle edits. The stroke is inset
-     * by half a pixel so it fully covers the first column/row of the region and stays visible
-     * when an edge sits at 0 or at the display boundary.
-     */
     private class RegionBorderView(
         context: Context,
         val region: Rect,
-        private val frame: Rect,
+        val frame: Rect,
         private val snapFor: (Edge) -> EdgeSnap?
     ) : View(context) {
         private val density = context.resources.displayMetrics.density
-        private val edgeSlop = 40 * density
         private val paint = Paint().apply {
             color = Color.rgb(101, 90, 232)
             style = Paint.Style.STROKE
@@ -521,9 +637,6 @@ class RegionSelectionOverlay(
             isAntiAlias = false
         }
         private val rectF = RectF()
-        private var dragMode = MODE_NONE
-        private var lastX = 0f
-        private var lastY = 0f
         var onRegionChanged: ((Rect) -> Unit)? = null
 
         override fun onDraw(canvas: Canvas) {
@@ -537,86 +650,36 @@ class RegionSelectionOverlay(
             canvas.drawRect(rectF, paint)
         }
 
-        override fun onTouchEvent(event: MotionEvent): Boolean {
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    dragMode = hitTest(event.x, event.y)
-                    return dragMode != MODE_NONE
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    if (dragMode == MODE_NONE) return false
-                    lastX = event.x
-                    lastY = event.y
-                    moveEdge(event.x, event.y)
-                    invalidate()
-                    onRegionChanged?.invoke(region)
-                    return true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (dragMode != MODE_NONE) {
-                        // Re-apply at the release point so the final position also snaps.
-                        if (event.actionMasked == MotionEvent.ACTION_UP) moveEdge(event.x, event.y)
-                        dragMode = MODE_NONE
-                        onRegionChanged?.invoke(region)
-                        return true
-                    }
-                }
-            }
-            return false
-        }
-
-        private fun hitTest(x: Float, y: Float): Int {
-            val nearLeft = abs(x - region.left) <= edgeSlop
-            val nearRight = abs(x - region.right) <= edgeSlop
-            val nearTop = abs(y - region.top) <= edgeSlop
-            val nearBottom = abs(y - region.bottom) <= edgeSlop
-            val insideX = x >= region.left - edgeSlop && x <= region.right + edgeSlop
-            val insideY = y >= region.top - edgeSlop && y <= region.bottom + edgeSlop
-            return when {
-                nearLeft && insideY -> MODE_LEFT
-                nearRight && insideY -> MODE_RIGHT
-                nearTop && insideX -> MODE_TOP
-                nearBottom && insideX -> MODE_BOTTOM
-                else -> MODE_NONE
-            }
-        }
-
-        private fun moveEdge(x: Float, y: Float) {
+        fun moveEdge(edge: Edge, position: Int) {
             val minSize = CaptureRegionStore.MIN_SIZE_PX
-            when (dragMode) {
-                MODE_LEFT -> {
-                    var value = x.toInt().coerceIn(frame.left, region.right - minSize)
+            when (edge) {
+                Edge.LEFT -> {
+                    var value = position.coerceIn(frame.left, region.right - minSize)
                     val snap = snapFor(Edge.LEFT)
                     if (snap?.enabled == true && abs(value - frame.left) < snap.threshold) value = frame.left
                     region.left = value
                 }
-                MODE_RIGHT -> {
-                    var value = x.toInt().coerceIn(region.left + minSize, frame.right)
+                Edge.RIGHT -> {
+                    var value = position.coerceIn(region.left + minSize, frame.right)
                     val snap = snapFor(Edge.RIGHT)
                     if (snap?.enabled == true && abs(frame.right - value) < snap.threshold) value = frame.right
                     region.right = value
                 }
-                MODE_TOP -> {
-                    var value = y.toInt().coerceIn(frame.top, region.bottom - minSize)
+                Edge.TOP -> {
+                    var value = position.coerceIn(frame.top, region.bottom - minSize)
                     val snap = snapFor(Edge.TOP)
                     if (snap?.enabled == true && abs(value - frame.top) < snap.threshold) value = frame.top
                     region.top = value
                 }
-                MODE_BOTTOM -> {
-                    var value = y.toInt().coerceIn(region.top + minSize, frame.bottom)
+                Edge.BOTTOM -> {
+                    var value = position.coerceIn(region.top + minSize, frame.bottom)
                     val snap = snapFor(Edge.BOTTOM)
                     if (snap?.enabled == true && abs(frame.bottom - value) < snap.threshold) value = frame.bottom
                     region.bottom = value
                 }
             }
-        }
-
-        private companion object {
-            const val MODE_NONE = 0
-            const val MODE_LEFT = 1
-            const val MODE_RIGHT = 2
-            const val MODE_TOP = 3
-            const val MODE_BOTTOM = 4
+            invalidate()
+            onRegionChanged?.invoke(region)
         }
     }
 }

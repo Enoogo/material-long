@@ -241,8 +241,10 @@ class MainActivity : ComponentActivity() {
                                     Rect(left, top, right, bottom),
                                     CaptureRegionStore.fullFrame(this@MainActivity)
                                 )
-                                CaptureRegionStore.save(this@MainActivity, clamped)
-                                captureRegion = clamped
+                                if (captureRegion != clamped) {
+                                    captureRegion = clamped
+                                    CaptureRegionStore.save(this@MainActivity, clamped)
+                                }
                             },
                             onAddTile = { if (android.os.Build.VERSION.SDK_INT >= 33) requestTile() },
                             onEditCaptureRegion = {
@@ -296,15 +298,15 @@ class MainActivity : ComponentActivity() {
         val manager = getSystemService(android.app.StatusBarManager::class.java)
         val component = android.content.ComponentName(this,
             com.enoogo.materiallong.service.MaterialLongTileService::class.java)
-        val fallback = localized("请在快捷设置的编辑界面中添加 MaterialLong。",
-            "Add MaterialLong from the Quick Settings editor.")
+        val fallback = localized("请在快捷设置的编辑界面中添加 Material Long。",
+            "Add Material Long from the Quick Settings editor.")
         try {
             manager.requestAddTileService(component, getString(R.string.qs_tile_label),
                 android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_tile),
                 mainExecutor) { result ->
                 when (result) {
                     android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
-                        toast(localized("已添加 MaterialLong 磁贴", "MaterialLong is already in Quick Settings"))
+                        toast(localized("已添加 Material Long 磁贴", "Material Long is already in Quick Settings"))
                     android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED,
                     android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> Unit
                     else -> toast(fallback)
@@ -464,7 +466,7 @@ class MainActivity : ComponentActivity() {
                 toast(localized("无法打开系统设置，请在设置中搜索「无障碍」。", "Could not open Settings. Search for Accessibility in system settings."))
             }
             AccessibilitySettingsNavigator.Destination.SETTINGS ->
-                toast(localized("在系统设置中搜索「无障碍」，找到MaterialLong。", "Search Settings for Accessibility and find MaterialLong."))
+                toast(localized("在系统设置中搜索「无障碍」，找到Material Long。", "Search Settings for Accessibility and find Material Long."))
             else -> Unit
         }
     }
@@ -479,7 +481,7 @@ class MainActivity : ComponentActivity() {
         }.recoverCatching {
             startActivity(Intent(Settings.ACTION_SETTINGS))
         }.onFailure {
-            toast(localized("无法打开应用信息，请在系统设置中找到MaterialLong。", "Could not open app information. Find MaterialLong in system settings."))
+            toast(localized("无法打开应用信息，请在系统设置中找到Material Long。", "Could not open app information. Find Material Long in system settings."))
         }
     }
     private fun openBatterySettings() {
@@ -487,7 +489,7 @@ class MainActivity : ComponentActivity() {
         catch (_: RuntimeException) { startActivity(Intent(Settings.ACTION_SETTINGS)) }
     }
     private fun copyAdbCommand() {
-        (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("MaterialLong", "adb shell appops set $packageName ACCESS_RESTRICTED_SETTINGS allow"))
+        (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Material Long", "adb shell appops set $packageName ACCESS_RESTRICTED_SETTINGS allow"))
         toast(localized("命令已复制", "Command copied"))
     }
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()

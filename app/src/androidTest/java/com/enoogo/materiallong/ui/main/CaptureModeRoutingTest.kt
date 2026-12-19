@@ -76,7 +76,7 @@ class CaptureModeRoutingTest {
                 assertEquals("AUTO", compose.activity.getPreferences(0).getString("capture_mode", null))
             }
             // Opening settings keeps Help available when the user returns.
-            compose.onNodeWithText(localized("找不到MaterialLong？", "Cannot find MaterialLong?")).assertIsDisplayed()
+            compose.onNodeWithText(localized("找不到Material Long？", "Cannot find Material Long?")).assertIsDisplayed()
         } finally {
             instrumentation.removeMonitor(monitor)
             compose.runOnUiThread {

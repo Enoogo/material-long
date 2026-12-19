@@ -36,7 +36,8 @@ class FullHeightStitchTest {
         val bandBottom: Int,
         var fullHeight: Boolean,
         val barHeight: Int = 0,
-        val fixedTop: Int = 0
+        val fixedTop: Int = 0,
+        val firstBarHeight: Int = 0
     ) {
         var scroll = 0
         val maxScroll: Int get() = (pageHeight - screenHeight).coerceAtLeast(0)
@@ -80,7 +81,8 @@ class FullHeightStitchTest {
                 val pageY = if (screenY < sim.fixedTop) screenY else (sim.scroll + screenY).coerceIn(0, sim.pageHeight - 1)
                 val src = pageY * sim.width
                 System.arraycopy(sim.page, src, pixels, y * sim.width, sim.width)
-                if (sim.barHeight > 0 && screenY >= sim.screenHeight - sim.barHeight) {
+                val footer = if (sim.scroll == 0) maxOf(sim.barHeight, sim.firstBarHeight) else sim.barHeight
+                if (screenY >= sim.screenHeight - footer) {
                     java.util.Arrays.fill(pixels, y * sim.width, (y + 1) * sim.width, 0xFF303030.toInt())
                 }
             }
@@ -145,6 +147,24 @@ class FullHeightStitchTest {
                     )
                 }
                 imageRow++
+            }
+        }
+    }
+
+    @Test
+    fun firstPageFooterDisappearsBelowFixedHeader() {
+        // Small footers used to be written into the image. Large ones could defeat alignment.
+        for (footer in listOf(105, 440)) {
+            val pageHeight = 4259
+            val sim = Sim(makePage(pageHeight), pageHeight, width, screenHeight, step, 0, screenHeight,
+                fullHeight = false, fixedTop = 360, firstBarHeight = footer)
+            val dir = Files.createTempDirectory("first-footer").toFile()
+            try {
+                val (tiles, engine) = runSession(sim, dir)
+                assertEquals(com.enoogo.materiallong.domain.model.CaptureCompletion.COMPLETED, engine.completionReason)
+                assertStitched(tiles, sim.page, pageHeight, 0, pageHeight)
+            } finally {
+                dir.deleteRecursively()
             }
         }
     }

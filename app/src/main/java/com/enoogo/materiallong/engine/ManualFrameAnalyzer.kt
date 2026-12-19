@@ -49,7 +49,7 @@ internal class ManualFrameAnalyzer(private val matcher: OverlapMatcher) {
         if (isSecureBlocked(candidate)) return Motion.SecureBlocked
         if (anchorChanges?.any { it } != true && candidateChanges?.any { it } != true) {
             val match = MovingBandMatcher.find(anchor, candidate, searchRange(anchor), null)
-            if (match != null && match.top >= anchor.height * 0.4f) {
+            if (match != null && (match.top >= anchor.height * 0.4f || match.trimmedTail)) {
                 scrollingBottom = match.bottom
                 lastDecisionDetails = "moving band=${match.top}..${match.bottom}"
                 return Motion.Forward(match.delta)

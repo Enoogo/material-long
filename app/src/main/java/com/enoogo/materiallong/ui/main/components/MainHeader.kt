@@ -13,12 +13,17 @@ import com.enoogo.materiallong.ui.common.uiText
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainTopBar(onShowAbout: () -> Unit, modifier: Modifier = Modifier) {
+fun MainTopBar(onShowAbout: () -> Unit, modifier: Modifier = Modifier, onAddTile: (() -> Unit)? = null) {
     TopAppBar(
         modifier = modifier,
         title = { Text(stringResource(R.string.app_name)) },
         navigationIcon = { BrandMark(Modifier.padding(start = 12.dp, end = 8.dp).size(36.dp)) },
         actions = {
+            if (onAddTile != null) {
+                IconButton(onClick = onAddTile) {
+                    Icon(painterResource(R.drawable.ic_quick_settings), uiText("添加快捷设置磁贴", "Add Quick Settings tile"))
+                }
+            }
             IconButton(onClick = onShowAbout) {
                 Icon(painterResource(R.drawable.ic_help), uiText("帮助", "Help"))
             }
