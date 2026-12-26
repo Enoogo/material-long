@@ -32,6 +32,12 @@
 
 手动拼图无需开启无障碍、悬浮窗或屏幕捕获。应用通过系统选择器读取你选中的图片。部分设备会用文件选择器代替系统相册。建议连续截图保留约三分之一相同的正文。应用按首张图的宽度等比缩放，超大图片会根据内存限制缩小或提示先裁剪。
 
+### 截图上下都有工具栏时
+
+1.3.1 会沿用长截图的位移匹配，再到两张截图的共同正文里找接缝。如果上下都有半透明按钮或渐变遮罩，原有算法没找到位移，应用还会比较文字笔画、图片边缘的方向和位置，用原图像素复核候选位置。接缝尽量落在未遮挡的行间，保留第一张的页头和最后一张的底栏。
+
+建议相邻截图至少有几行清晰、可辨认的相同正文。两张图都遮住的部分无法还原。如果只有相同的工具栏或内容高度重复，请多截一张中间画面再拼接。
+
 ## 设定截图范围
 
 - 首页四个输入框使用屏幕像素坐标。下方示意图按实际屏幕等比缩放，例如 1080 × 2424。默认范围排除底部导航栏。
@@ -88,7 +94,7 @@
 
 ## 构建与验证
 
-版本 `1.3.0`，版本号 `30`，发布包名 `com.enoogo.materiallong`。项目基于 Lianye NavFix 0.1.24，可与原包并存。需要 JDK 17、Android SDK Platform 35 和 Build Tools 35.0.0。设置 `ANDROID_HOME` 或在根目录的 `local.properties` 配置 `sdk.dir`。
+版本 `1.3.1`，版本号 `31`，发布包名 `com.enoogo.materiallong`。项目基于 Lianye NavFix 0.1.24，可与原包并存。需要 JDK 17、Android SDK Platform 35 和 Build Tools 35.0.0。设置 `ANDROID_HOME` 或在根目录的 `local.properties` 配置 `sdk.dir`。
 
 在 Windows PowerShell 运行以下命令。
 
@@ -97,7 +103,7 @@
 .\gradlew.bat assembleRelease -PlocalTestSigning=true
 ```
 
-本地测试包输出到 `app/build/outputs/apk/release/app-release.apk`。以上参数使用 Android 调试证书签署经过 R8 优化的 Release 构建。1.3.0 的 GitHub 安装包沿用 1.2.0 的调试签名以便覆盖安装。独立发布建议使用自己保管的正式证书。正式发布时去掉该参数，通过环境变量或本机的 `local.properties` 提供 `storeFile`、`storePassword`、`keyAlias` 和 `keyPassword`。未配置签名时生成未签名的 Release 包。不同签名通常无法覆盖安装，切换前请先导出需要保留的草稿。
+本地测试包输出到 `app/build/outputs/apk/release/app-release.apk`。以上参数使用 Android 调试证书签署经过 R8 优化的 Release 构建。1.3.1 的 GitHub 安装包沿用 1.3.0 的调试签名以便覆盖安装。独立发布建议使用自己保管的正式证书。正式发布时去掉该参数，通过环境变量或本机的 `local.properties` 提供 `storeFile`、`storePassword`、`keyAlias` 和 `keyPassword`。未配置签名时生成未签名的 Release 包。不同签名通常无法覆盖安装，切换前请先导出需要保留的草稿。
 
 可选的界面渲染测试单独运行，输出目录为 `app/build/screenshots/`。
 
@@ -107,7 +113,7 @@
 
 ### 测试范围
 
-- [选图拼接测试](app/src/test/java/com/enoogo/materiallong/engine/ManualPuzzleStitcherTest.kt) 逐像素核对不同高度、短重叠、固定栏、重复图片和无重叠图片的 PNG 输出，并验证草稿替换。[设备测试](app/src/androidTest/java/com/enoogo/materiallong/ui/main/StitchImagesTest.kt) 模拟系统选图返回结果，检查排序、界面重建、拼接预览和相册保存。
+- [选图拼接测试](app/src/test/java/com/enoogo/materiallong/engine/ManualPuzzleStitcherTest.kt) 逐像素核对不同高度、短重叠、固定栏、上下遮挡、悬浮按钮、重复图片和无重叠图片的 PNG 输出，并验证草稿替换。[重复段落测试](app/src/test/java/com/enoogo/materiallong/engine/ManualDeviceFrameTest.kt) 同时检查自己滑动与手动拼图模式下的正确位移和跳页保护。[设备测试](app/src/androidTest/java/com/enoogo/materiallong/ui/main/StitchImagesTest.kt) 模拟系统选图返回结果，检查排序、界面重建、拼接预览和相册保存。
 
 - [超长图测试](app/src/test/java/com/enoogo/materiallong/engine/LongCaptureTest.kt) 模拟 1080 × 2365 视口，重放 44 次滑动，在 31,571 像素处连续模拟三次取图失败，再模拟页面暂停和手势取消，恢复后拼接到 120,123 像素。重新读取草稿并导出一张 PNG，逐行核对左、中、右三个像素。另测随机像素跨块裁剪和分片截断。
 

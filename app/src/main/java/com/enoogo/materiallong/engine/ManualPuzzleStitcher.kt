@@ -47,16 +47,16 @@ internal class ManualPuzzleStitcher(private val store: TileStore) {
                     if (index < count - 1) onProgress(index + 1)
                     continue
                 }
-                val seam = findSeam(previous, next)
-                if (seam == null || seam.first < start) {
+                val seam = ImportedImageMatcher.find(previous, next, start)
+                if (seam == null) {
                     write(previous, previous.height)
                     start = 0
                     plainJoins++
                 } else {
                     // Defer the remaining rows until the next pair. This keeps the first
                     // header and the final footer, even if a toolbar disappears in between.
-                    write(previous, seam.first)
-                    start = seam.second
+                    write(previous, seam.endFirst)
+                    start = seam.startSecond
                 }
             }
             anchor = next
@@ -67,21 +67,5 @@ internal class ManualPuzzleStitcher(private val store: TileStore) {
         val tiles = store.finalizeTiles()
         onProgress(count)
         return Result(tiles, plainJoins, duplicates)
-    }
-
-    /** Compare a suffix and prefix to accommodate different source heights. */
-    private fun findSeam(first: PixelSlice, second: PixelSlice): Pair<Int, Int>? {
-        val height = minOf(first.height, second.height, 6144)
-        // Give short overlaps a second search window without lowering the matcher's
-        // evidence threshold. Imported images have no known gesture distance.
-        for (window in intArrayOf(height, height / 3)) {
-            if (window < 48) break
-            val offset = first.height - window
-            val band = MovingBandMatcher.find(
-                first.crop(offset, window), second.crop(0, window), window, expected = null
-            ) ?: continue
-            return (offset + band.bottom) to (band.bottom - band.delta)
-        }
-        return null
     }
 }
