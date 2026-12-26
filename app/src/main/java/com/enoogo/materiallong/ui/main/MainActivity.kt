@@ -10,9 +10,11 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.viewModels
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -50,6 +52,7 @@ import com.enoogo.materiallong.ui.preview.ScrollPreviewScreen
 @OptIn(ExperimentalMaterial3Api::class)
 class MainActivity : ComponentActivity() {
     private val repository get() = App.instance.appComponent.materialLongRepository
+    private val stitch by viewModels<StitchViewModel>()
     private var viewingDraft by mutableStateOf(false)
     private var showSetupGuide by mutableStateOf(false)
     private var showManualControls by mutableStateOf(false)
@@ -65,6 +68,22 @@ class MainActivity : ComponentActivity() {
     private var waitingForAutomaticSettings = false
     private var waitingForManualOverlaySettings = false
     private var pendingProjectionMode = CaptureMode.AUTO
+
+    private fun addImages(images: List<Uri>) {
+        if (images.isNotEmpty()) stitch.select(stitch.state.value.images + images)
+    }
+
+    private val photos = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(), ::addImages)
+    private val files = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), ::addImages)
+
+    private fun pickImages(fromPhotos: Boolean) {
+        try {
+            if (fromPhotos) photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            else files.launch(arrayOf("image/*"))
+        } catch (_: RuntimeException) {
+            stitch.pickerFailed()
+        }
+    }
 
     private val projectionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK && result.data != null) {
@@ -95,6 +114,7 @@ class MainActivity : ComponentActivity() {
         waitingForAutomaticSettings = savedInstanceState?.getBoolean("automatic_settings") ?: false
         waitingForManualOverlaySettings = savedInstanceState?.getBoolean("manual_overlay_settings") ?: false
         showManualControls = savedInstanceState?.getBoolean("manual_controls") ?: false
+        confirmNewCapture = savedInstanceState?.getBoolean("confirm_new") ?: false
         viewingDraft = savedInstanceState?.getBoolean("view_draft") ?: intent.getBooleanExtra("open_draft", false)
         setContent {
             MaterialLongTheme {
@@ -126,7 +146,15 @@ class MainActivity : ComponentActivity() {
                     val exportState by exporter.state.collectAsState()
                     val activeDraft = draft
                     val capturing = state is WeavingState.Weaving
-                    val busy = capturing || exportState.busy
+                    val stitching by stitch.state.collectAsState()
+                    val busy = capturing || exportState.busy || stitching.busy
+                    LaunchedEffect(stitching.completedId, activeDraft?.id) {
+                        if (stitching.completedId != null && stitching.completedId == activeDraft?.id) {
+                            viewingDraft = true
+                            stitching.notice?.let { toast(it) }
+                            stitch.consumeResult()
+                        }
+                    }
 
                     BackHandler(enabled = viewingDraft) { viewingDraft = false }
                     LaunchedEffect(activeDraft?.id) { if (activeDraft == null) viewingDraft = false }
@@ -164,7 +192,10 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(exportState.startNewAfterSave) {
                         if (exportState.startNewAfterSave) {
                             exporter.consumeNewCapture()
-                            clearDraftAndContinue()
+                            if (mode == CaptureMode.STITCH) {
+                                viewingDraft = false
+                                stitch.start()
+                            } else clearDraftAndContinue()
                         }
                     }
 
@@ -210,6 +241,10 @@ class MainActivity : ComponentActivity() {
                             isDraftSaved = activeDraft?.isSaved == true, isOverlayVisible = overlay,
                             draft = activeDraft, captureMode = mode, manualSession = manual,
                             isBusy = busy,
+                            stitch = stitching,
+                            onPickImages = ::pickImages,
+                            onImagesChange = stitch::select,
+                            onCancelStitch = stitch::cancel,
                             accessibilityHelpState = AccessibilityHelpState.resolve(
                                 connected, accessibilityEnabled, restrictionStatus, Build.VERSION.SDK_INT),
                             onPrimaryAction = {
@@ -283,7 +318,11 @@ class MainActivity : ComponentActivity() {
                                 viewingDraft = true
                                 repository.draft.value?.let { exporter.export(it, split = false, share = false, startNewAfterSave = true) }
                             },
-                            onDiscard = { confirmNewCapture = false; clearDraftAndContinue() }
+                            stitching = mode == CaptureMode.STITCH,
+                            onDiscard = {
+                                confirmNewCapture = false
+                                if (mode == CaptureMode.STITCH) stitch.start() else clearDraftAndContinue()
+                            }
                         )
                     }
                 }
@@ -318,6 +357,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun selectMode(mode: CaptureMode): Boolean {
+        if (stitch.state.value.busy) return false
         if (mode == repository.captureMode.value) return true
         if (mode != repository.captureMode.value) {
             if (repository.weavingState.value is WeavingState.Weaving || App.instance.exportCoordinator.state.value.busy) return false
@@ -341,12 +381,14 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (repository.draft.value?.isSaved == false) confirmNewCapture = true
+        else if (repository.captureMode.value == CaptureMode.STITCH) stitch.start()
         else if (repository.draft.value != null) clearDraftAndContinue()
         else prepareCapture()
     }
 
     private fun prepareCapture() {
         viewingDraft = false
+        if (repository.captureMode.value == CaptureMode.STITCH) return
         if (repository.captureMode.value == CaptureMode.MANUAL) {
             when (repository.manualSession.value.phase) {
                 ManualPhase.READY, ManualPhase.FIRST_FAILED -> {
@@ -442,6 +484,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("view_draft", viewingDraft)
+        outState.putBoolean("confirm_new", confirmNewCapture)
         outState.putBoolean("manual_launch", pendingManualLaunch)
         outState.putBoolean("automatic_settings", waitingForAutomaticSettings)
         outState.putBoolean("manual_overlay_settings", waitingForManualOverlaySettings)

@@ -27,7 +27,7 @@ import com.enoogo.materiallong.ui.common.MaterialLongPrimaryButton
 import com.enoogo.materiallong.ui.common.uiText
 
 @Composable
-fun ReplaceDraftDialog(onDismiss: () -> Unit, onSave: () -> Unit, onDiscard: () -> Unit) {
+fun ReplaceDraftDialog(onDismiss: () -> Unit, onSave: () -> Unit, onDiscard: () -> Unit, stitching: Boolean = false) {
     // A Dialog is a separate Android window; preserve the host's per-app language and font scaling.
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
@@ -39,7 +39,8 @@ fun ReplaceDraftDialog(onDismiss: () -> Unit, onSave: () -> Unit, onDiscard: () 
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text(uiText("当前长图未保存", "Current image is not saved"), style = MaterialTheme.typography.titleLarge)
-                    Text(uiText("开始新的截图会替换当前长图。", "A new capture will replace this image."),
+                    Text(if (stitching) uiText("拼接成功后，当前草稿会被替换。", "The stitched image will replace this draft once ready.")
+                        else uiText("开始新的截图会替换当前长图。", "A new capture will replace this image."),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         MaterialLongPrimaryButton(onSave, Modifier.fillMaxWidth()) { Text(uiText("保存并新建", "Save and start")) }

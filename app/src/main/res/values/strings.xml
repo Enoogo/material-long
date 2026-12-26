@@ -117,6 +117,7 @@
     <string name="home_title">Beyond one screen.\nKeep it all.</string>
     <string name="home_subtitle">Scroll automatically. Join it into one image.</string>
     <string name="home_enable">Start capture</string>
+    <string name="home_stitch">Stitch images</string>
     <string name="home_show_overlay">Show screenshot button</string>
     <string name="home_go_capture">Go capture</string>
     <string name="home_continue_draft">Continue editing</string>

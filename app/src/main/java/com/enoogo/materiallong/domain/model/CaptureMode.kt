@@ -1,6 +1,6 @@
 package com.enoogo.materiallong.domain.model
 
-enum class CaptureMode { AUTO, MANUAL }
+enum class CaptureMode { AUTO, MANUAL, STITCH }
 enum class ManualPhase { IDLE, PREPARING, READY, TAKING_FIRST, RECORDING, FIRST_FAILED, GAP, FINISHING }
 enum class ManualGuide { FULL, ROUTE, RECOVERY, HIDDEN }
 enum class ManualControl { OVERLAY, NOTIFICATION, UNAVAILABLE }

@@ -198,6 +198,24 @@ class MaterialLongRepository(private val draftStore: DraftStore? = null) {
         }
     }
 
+    /** Import owns a private set of tiles until its manifest is safely committed. IO only. */
+    internal fun commitStitch(previous: Draft?, tiles: List<TileMetadata>): Draft {
+        val next = Draft(UUID.randomUUID().toString(), tiles)
+        synchronized(persistenceLock) {
+            synchronized(this) {
+                check(_captureMode.value == CaptureMode.STITCH && _manualSession.value.phase == ManualPhase.IDLE)
+                check(_weavingState.value !is WeavingState.Weaving && _draft.value == previous)
+                draftStore?.save(next)
+                _lastPersistenceError.value = null
+                publishDraft(next)
+                _weavingState.value = WeavingState.Preview(tiles, next.height)
+            }
+            // Never clear the shared tile directory, which now holds the new draft too.
+            previous?.tiles?.forEach { tile -> runCatching { tile.file.delete() } }
+        }
+        return next
+    }
+
     fun discardDraft(expectedId: String? = null): Boolean {
         synchronized(persistenceLock) {
             synchronized(this) {

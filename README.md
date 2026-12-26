@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">Material Long</h1>
-<p align="center">把滚动列表接成一张 PNG，固定页头和底栏各留一次。</p>
+<p align="center">滚动截图，或从相册和文件中选图，自动拼成一张 PNG。</p>
 <p align="center">Android 10+　·　Material Design 3　·　中英文界面　·　离线处理</p>
 
 | 中文 · 浅色 | English · Light | English · Dark |
@@ -20,6 +20,17 @@
 4. 在预览中双指缩放，拖动查看接缝。需要裁剪时拖动四角，点 **应用**。点 **保存** 将 PNG 写入 `Pictures/MaterialLong/`，或点 **分享**。
 
 **自己滑动** 模式适合需要控制节奏的页面。按提示允许悬浮球和系统屏幕捕获，打开目标页面后开始。每次上滑一小段，保留一部分上一屏的内容，松手稍停。出现「未接上」时向下滑回一点再停住。手动滚动无需开启无障碍服务。
+
+## 把已有图片拼成长图
+
+<img src="docs/api35-stitch.png" width="280" alt="手动拼图页面，可从相册或文件中选择图片">
+
+1. 点首页底部最右侧的 **手动拼图**，通过 **从相册选择** 或 **从文件选择** 添加至少两张图片。可以一次多选，也可以分批添加。
+2. 检查缩略图和编号，按长图从上到下的顺序排列。用上下箭头调换位置，点 **倒序** 翻转整个列表。移除和清空只影响本次选择。
+3. 点 **开始拼接**。应用会识别相邻截图的重叠内容，跳过连续的完全相同图片。找不到可靠接缝时，会保留两张图的全部内容并提示检查。
+4. 在预览中检查接缝，按需裁剪，再点 **保存** 导出一张 PNG，或点 **分享**。有未保存的草稿时，应用会先让你选择如何处理，拼接失败或取消会保留原草稿。
+
+手动拼图无需开启无障碍、悬浮窗或屏幕捕获。应用通过系统选择器读取你选中的图片。部分设备会用文件选择器代替系统相册。建议连续截图保留约三分之一相同的正文。应用按首张图的宽度等比缩放，超大图片会根据内存限制缩小或提示先裁剪。
 
 ## 设定截图范围
 
@@ -77,7 +88,7 @@
 
 ## 构建与验证
 
-版本 `1.2.0`，版本号 `29`，发布包名 `com.enoogo.materiallong`。项目基于 Lianye NavFix 0.1.24，可与原包并存。需要 JDK 17、Android SDK Platform 35 和 Build Tools 35.0.0。设置 `ANDROID_HOME` 或在根目录的 `local.properties` 配置 `sdk.dir`。
+版本 `1.3.0`，版本号 `30`，发布包名 `com.enoogo.materiallong`。项目基于 Lianye NavFix 0.1.24，可与原包并存。需要 JDK 17、Android SDK Platform 35 和 Build Tools 35.0.0。设置 `ANDROID_HOME` 或在根目录的 `local.properties` 配置 `sdk.dir`。
 
 在 Windows PowerShell 运行以下命令。
 
@@ -86,7 +97,7 @@
 .\gradlew.bat assembleRelease -PlocalTestSigning=true
 ```
 
-本地测试包输出到 `app/build/outputs/apk/release/app-release.apk`。以上参数使用 Android 调试证书签署经过 R8 优化的 Release 构建。1.2.0 的 GitHub 安装包沿用 1.1.1 的调试签名以便覆盖安装。独立发布建议使用自己保管的正式证书。正式发布时去掉该参数，通过环境变量或本机的 `local.properties` 提供 `storeFile`、`storePassword`、`keyAlias` 和 `keyPassword`。未配置签名时生成未签名的 Release 包。不同签名通常无法覆盖安装，切换前请先导出需要保留的草稿。
+本地测试包输出到 `app/build/outputs/apk/release/app-release.apk`。以上参数使用 Android 调试证书签署经过 R8 优化的 Release 构建。1.3.0 的 GitHub 安装包沿用 1.2.0 的调试签名以便覆盖安装。独立发布建议使用自己保管的正式证书。正式发布时去掉该参数，通过环境变量或本机的 `local.properties` 提供 `storeFile`、`storePassword`、`keyAlias` 和 `keyPassword`。未配置签名时生成未签名的 Release 包。不同签名通常无法覆盖安装，切换前请先导出需要保留的草稿。
 
 可选的界面渲染测试单独运行，输出目录为 `app/build/screenshots/`。
 
@@ -95,6 +106,8 @@
 ```
 
 ### 测试范围
+
+- [选图拼接测试](app/src/test/java/com/enoogo/materiallong/engine/ManualPuzzleStitcherTest.kt) 逐像素核对不同高度、短重叠、固定栏、重复图片和无重叠图片的 PNG 输出，并验证草稿替换。[设备测试](app/src/androidTest/java/com/enoogo/materiallong/ui/main/StitchImagesTest.kt) 模拟系统选图返回结果，检查排序、界面重建、拼接预览和相册保存。
 
 - [超长图测试](app/src/test/java/com/enoogo/materiallong/engine/LongCaptureTest.kt) 模拟 1080 × 2365 视口，重放 44 次滑动，在 31,571 像素处连续模拟三次取图失败，再模拟页面暂停和手势取消，恢复后拼接到 120,123 像素。重新读取草稿并导出一张 PNG，逐行核对左、中、右三个像素。另测随机像素跨块裁剪和分片截断。
 

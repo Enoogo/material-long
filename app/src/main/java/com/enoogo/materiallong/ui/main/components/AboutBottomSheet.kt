@@ -105,11 +105,18 @@ fun AboutSheetContent(
         verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Text(stringResource(R.string.about_title), style = MaterialTheme.typography.headlineSmall)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(if (captureMode == CaptureMode.MANUAL) uiText("手动长截图", "Manual capture")
-                else uiText("自动长截图", "Automatic capture"), style = MaterialTheme.typography.titleSmall)
-            Text(uiText("打开目标页面，点悬浮球上的「开始截图」。", "Open the page and tap Capture on the floating control."),
+            Text(when (captureMode) {
+                CaptureMode.MANUAL -> uiText("手动长截图", "Manual capture")
+                CaptureMode.STITCH -> uiText("手动拼图", "Image stitching")
+                else -> uiText("自动长截图", "Automatic capture")
+            }, style = MaterialTheme.typography.titleSmall)
+            Text(if (captureMode == CaptureMode.STITCH)
+                uiText("从相册或文件中选择多张图片，应用会在本机自动寻找接缝。", "Choose several images from Photos or Files. Seams are found locally on this device.")
+                else uiText("打开目标页面，点悬浮球上的「开始截图」。", "Open the page and tap Capture on the floating control."),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(if (captureMode == CaptureMode.MANUAL)
+            Text(if (captureMode == CaptureMode.STITCH)
+                uiText("按从上到下的顺序排列图片。没有可靠重叠的两张图会直接上下拼接。", "Arrange the images from top to bottom. If a reliable overlap is missing, both images are kept in full.")
+                else if (captureMode == CaptureMode.MANUAL)
                 uiText("按指引向上滑，松手稍停。截够后点「结束」。", "Swipe up along the guide, release and pause. Tap Finish when you have enough.")
                 else uiText("Material Long会自动滚动。截够后点「结束」。", "Material Long scrolls automatically. Tap Finish when you have enough."),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -119,11 +126,14 @@ fun AboutSheetContent(
                 onOpenAppDetailsSettings, !isBusy,
                 vendor = vendor, androidRelease = androidRelease,
                 onUseManualCapture = onUseManualCapture.takeIf { !isModeBusy })
-        } else {
+        } else if (captureMode == CaptureMode.MANUAL) {
             Text(uiText("自己滑动无需开启无障碍。", "Manual capture does not need accessibility."),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            Text(uiText("手动拼图无需开启无障碍或屏幕捕获权限。", "Image stitching does not need accessibility or screen-capture permission."),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (isServiceConnected || isModeBusy) ExpandableSection(uiText("截图控制", "Capture controls")) {
+        if (captureMode != CaptureMode.STITCH && (isServiceConnected || isModeBusy)) ExpandableSection(uiText("截图控制", "Capture controls")) {
             if (captureMode == CaptureMode.MANUAL) {
                 OutlinedButton(onClick = onStopService, enabled = !isBusy, shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {

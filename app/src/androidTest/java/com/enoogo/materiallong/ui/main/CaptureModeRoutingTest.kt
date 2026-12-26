@@ -6,6 +6,7 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -68,7 +69,7 @@ class CaptureModeRoutingTest {
                 compose.activity.getPreferences(0).edit().putString("capture_mode", "MANUAL").commit()
             }
             compose.onNodeWithText(localized("自动滚动", "Auto")).performClick()
-            compose.onNodeWithText(localized("帮助", "Help")).performClick()
+            compose.onNodeWithContentDescription(localized("帮助", "Help")).performClick()
             compose.onNodeWithText(localized("前往设置", "Open settings")).performScrollTo().performClick()
             compose.runOnIdle {
                 assertEquals(1, monitor.hits)

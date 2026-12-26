@@ -1,6 +1,7 @@
 package com.enoogo.materiallong.ui.main
 
 import android.os.Build
+import android.net.Uri
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.Icon
@@ -112,16 +113,23 @@ fun MainScreen(
     onCaptureRegionEdited: (Int, Int, Int, Int) -> Unit = { _, _, _, _ -> },
     onEditCaptureRegion: () -> Unit = {},
     onAddTile: () -> Unit = {},
+    stitch: StitchUiState = StitchUiState(),
+    onPickImages: (Boolean) -> Unit = {},
+    onImagesChange: (List<Uri>) -> Unit = {},
+    onCancelStitch: () -> Unit = {},
     accessibilityHelpState: AccessibilityHelpState = AccessibilityHelpState.resolve(
         uiState.isServiceConnected, false, RestrictionStatus.UNKNOWN, Build.VERSION.SDK_INT)
 ) {
     var showAbout by rememberSaveable { mutableStateOf(false) }
     val currentDraft = (draft != null || hasDraft) && !(draft?.isSaved ?: isDraftSaved)
-    val busy = isBusy || uiState.isCapturing
+    val isStitch = captureMode == CaptureMode.STITCH
+    val busy = isBusy || uiState.isCapturing || stitch.busy
     val preparing = captureMode == CaptureMode.MANUAL && manualSession.phase in listOf(ManualPhase.PREPARING, ManualPhase.READY, ManualPhase.FIRST_FAILED)
     val modeBusy = busy || manualSession.phase !in listOf(ManualPhase.IDLE, ManualPhase.READY, ManualPhase.FIRST_FAILED)
     val ready = uiState.isServiceConnected && !uiState.showMediaProjectionCard
     val label = when {
+        stitch.busy -> uiText("正在拼接 ${stitch.progress} / ${stitch.images.size}", "Stitching ${stitch.progress} / ${stitch.images.size}")
+        isStitch -> stringResource(R.string.home_stitch)
         currentDraft -> stringResource(R.string.home_continue_draft)
         uiState.isCapturing -> uiText("截图进行中", "Capturing")
         preparing && manualSession.phase == ManualPhase.PREPARING -> uiText("正在准备", "Preparing")
@@ -145,14 +153,28 @@ fun MainScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     CaptureModeSelector(captureMode, !modeBusy, onSelectCaptureMode)
                     MaterialLongPrimaryButton(
-                        onClick = { if (!busy) { if (currentDraft) onResumeDraft() else onPrimaryAction() } },
-                        enabled = !busy && manualSession.phase != ManualPhase.PREPARING, modifier = Modifier.fillMaxWidth()
+                        onClick = { if (!busy) { if (currentDraft && !isStitch) onResumeDraft() else onPrimaryAction() } },
+                        enabled = !busy && manualSession.phase != ManualPhase.PREPARING &&
+                            (!isStitch || stitch.images.size >= 2), modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(painterResource(if (currentDraft) R.drawable.ic_edit else R.drawable.ic_tile), null)
+                        Icon(painterResource(when {
+                            isStitch -> R.drawable.ic_layers
+                            currentDraft -> R.drawable.ic_edit
+                            else -> R.drawable.ic_tile
+                        }), null)
                         Spacer(Modifier.width(10.dp))
                         Text(label)
                     }
-                    if (currentDraft) {
+                    if (stitch.busy) {
+                        TextButton(onClick = onCancelStitch, enabled = stitch.progress != stitch.images.size,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text(uiText("取消拼接", "Cancel stitching"))
+                        }
+                    } else if (currentDraft && isStitch) {
+                        TextButton(onClick = onResumeDraft, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text(stringResource(R.string.home_continue_draft))
+                        }
+                    } else if (currentDraft) {
                         TextButton(onClick = onNewCapture, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                             Text(stringResource(R.string.home_new_capture))
                         }
@@ -165,7 +187,11 @@ fun MainScreen(
             }
         }
     ) { padding ->
-        BoxWithConstraints(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+        if (isStitch) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+                StitchPanel(stitch, !busy, onPickImages, onImagesChange)
+            }
+        } else BoxWithConstraints(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             val thumbnailHeight = (maxHeight - 150.dp).coerceIn(164.dp, 320.dp)
             Column(
                 Modifier.widthIn(max = 560.dp).fillMaxWidth().verticalScroll(rememberScrollState())
