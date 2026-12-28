@@ -78,7 +78,7 @@ fun MaterialLongFloatingBubble(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    painterResource(if (openDraft) R.drawable.ic_bubble_finished else R.drawable.ic_tile),
+                    painterResource(if (openDraft) R.drawable.ic_bubble_finished else R.drawable.ic_capture),
                     uiText(if (openDraft) "继续编辑长图" else "开始长截图", if (openDraft) "Continue draft" else "Start long screenshot"),
                     tint = colors.onPrimaryContainer,
                     modifier = Modifier.size(26.dp)

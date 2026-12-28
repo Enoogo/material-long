@@ -1,11 +1,22 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#5144B5" android:pathData="M54,0a54,54 0,1 1,-0.01,0Z" />
-    <path android:fillColor="#A6A0FF" android:pathData="M27,42Q27,30 39,30H49V42Z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M29,35Q32,30 39,30H60Q70,30 70,40V65Q70,78 57,78H28Q36,75 36,66V42Q36,35 29,35Z" />
-    <path android:fillColor="#5144B5" android:pathData="M43,45a2.5,2.5 0,1 1,5 0v3a2.5,2.5 0,1 1,-5 0ZM57,45a2.5,2.5 0,1 1,5 0v3a2.5,2.5 0,1 1,-5 0Z" />
-    <path android:fillColor="#5144B5" android:pathData="M48,53Q52.5,56.5 57,53Q55,60 50,56.5Z" />
-    <path android:fillColor="#66E7C6" android:pathData="M23,64H53Q53,75 61,78H36Q23,78 23,64Z" />
-    <path android:fillColor="#FFDF81" android:pathData="M76,23Q77,32 85,33Q77,34 76,43Q75,34 67,33Q75,32 76,23Z" />
+    android:viewportWidth="100" android:viewportHeight="100">
+    <path android:pathData="M50 0a50 50 0 1 1 0 100a50 50 0 1 1 0 -100Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="23" android:startY="0"
+                android:endX="69" android:endY="95"
+                android:startColor="#F8FCFF"
+                android:endColor="#E9F2FF" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M68 23 L35 23 C29.1 23 29.1 31.3 35 31.3 L72.5 31.3 C78.4 31.3 78.4 39.6 72.5 39.6 L42.5 39.6 C36.6 39.6 36.6 47.9 42.5 47.9 L72.5 47.9 C78.4 47.9 78.4 56.2 72.5 56.2 L36 56.2 Q30.5 56.2 30.5 61.7 L30.5 87"
+        android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="37" android:startY="18"
+                android:endX="64" android:endY="85"
+                android:startColor="#1DA6FC" android:centerColor="#1976FF"
+                android:endColor="#343DF0" />
+        </aapt:attr>
+    </path>
 </vector>

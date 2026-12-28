@@ -162,7 +162,7 @@ fun MainScreen(
                         Icon(painterResource(when {
                             isStitch -> R.drawable.ic_layers
                             currentDraft -> R.drawable.ic_edit
-                            else -> R.drawable.ic_tile
+                            else -> R.drawable.ic_capture
                         }), null)
                         Spacer(Modifier.width(10.dp))
                         Text(label)

@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/logo.svg" width="92" alt="Material Long 卷纸图标"></p>
+<p align="center"><img src="docs/logo.svg" width="112" alt="Material Long 等粗蓝色 ML 图标"></p>
 <h1 align="center">Material Long</h1>
 <p align="center">边滚动边拼接，把网页、聊天记录和长列表保存成一张 PNG。</p>
 <p align="center"><a href="https://github.com/Enoogo/material-long/releases/download/1.4.0/MaterialLong-1.4.0.apk"><b>下载 Android 安装包 · 1.4.0</b></a>　·　<a href="https://github.com/Enoogo/material-long/releases/tag/1.4.0">版本说明与校验值</a></p>
@@ -137,4 +137,6 @@
 
 ## 开源许可
 
-保留原项目的 [MIT 许可与版权声明](LICENSE)。应用图标为原创卷纸形象。设置、操作和磁贴图标使用 Google [Material Symbols Rounded](https://developers.google.com/fonts/docs/material_symbols)，以 VectorDrawable 随应用提供，遵循 [Apache License 2.0](app/src/main/assets/Material-Symbols-LICENSE.txt)。
+保留原项目的 [MIT 许可与版权声明](LICENSE)。[应用图标](docs/logo.svg)将 Material Long 的 M 和 L 共用一笔，顺时针旋转 90°。上方五道折返的蓝线代表屏幕上的文字行，末端向下延伸，表示长截图。桌面图标、启动画面与快捷设置磁贴使用同一轮廓。
+
+设置等操作图标使用 Google [Material Symbols Rounded](https://developers.google.com/fonts/docs/material_symbols)，以 VectorDrawable 随应用提供，遵循 [Apache License 2.0](app/src/main/assets/Material-Symbols-LICENSE.txt)。

@@ -1,1 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="144" height="144"><circle cx="54" cy="54" r="54" fill="#5043B5"/><path fill="#A6A0FF" d="M27,42Q27,30 39,30H49V42Z"/><path fill="#FFFFFF" d="M29,35Q32,30 39,30H60Q70,30 70,40V65Q70,78 57,78H28Q36,75 36,66V42Q36,35 29,35Z"/><path fill="#5144B5" d="M43,45a2.5,2.5 0,1 1,5 0v3a2.5,2.5 0,1 1,-5 0ZM57,45a2.5,2.5 0,1 1,5 0v3a2.5,2.5 0,1 1,-5 0Z"/><path fill="#5144B5" d="M48,53Q52.5,56.5 57,53Q55,60 50,56.5Z"/><path fill="#66E7C6" d="M23,64H53Q53,75 61,78H36Q23,78 23,64Z"/><path fill="#FFDF81" d="M76,23Q77,32 85,33Q77,34 76,43Q75,34 67,33Q75,32 76,23Z"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="256" height="256">
+  <title>Material Long · ML</title>
+  <defs>
+    <linearGradient id="bg" x1="23" y1="0" x2="69" y2="95" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F8FCFF"/>
+      <stop offset="1" stop-color="#E9F2FF"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="37" y1="18" x2="64" y2="85" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1DA6FC"/>
+      <stop offset="0.5" stop-color="#1976FF"/>
+      <stop offset="1" stop-color="#343DF0"/>
+    </linearGradient>
+  </defs>
+  <circle cx="50" cy="50" r="50" fill="url(#bg)"/>
+  <path d="M68 23 L35 23 C29.1 23 29.1 31.3 35 31.3 L72.5 31.3 C78.4 31.3 78.4 39.6 72.5 39.6 L42.5 39.6 C36.6 39.6 36.6 47.9 42.5 47.9 L72.5 47.9 C78.4 47.9 78.4 56.2 72.5 56.2 L36 56.2 Q30.5 56.2 30.5 61.7 L30.5 87" fill="none" stroke="url(#blue)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
