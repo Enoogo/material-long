@@ -1,7 +1,7 @@
-<p align="center"><img src="docs/logo.svg" width="112" alt="Material Long 等粗蓝色 ML 图标"></p>
+<p align="center"><img src="docs/logo.svg" width="112" alt="Material Long 蓝紫色等粗 ML 图标"></p>
 <h1 align="center">Material Long</h1>
 <p align="center">边滚动边拼接，把网页、聊天记录和长列表保存成一张 PNG。</p>
-<p align="center"><a href="https://github.com/Enoogo/material-long/releases/download/1.4.0/MaterialLong-1.4.0.apk"><b>下载 Android 安装包 · 1.4.0</b></a>　·　<a href="https://github.com/Enoogo/material-long/releases/tag/1.4.0">版本说明与校验值</a></p>
+<p align="center"><a href="https://github.com/Enoogo/material-long/releases/download/1.4.1/MaterialLong-1.4.1.apk"><b>下载 Android 安装包 · 1.4.1</b></a>　·　<a href="https://github.com/Enoogo/material-long/releases/tag/1.4.1">版本说明与校验值</a></p>
 <p align="center">Android 10 及以上　·　中英文界面　·　离线处理　·　无需 Root 或 Shizuku</p>
 
 ## 第一次截长图
@@ -120,7 +120,7 @@
 
 ## 构建与验证
 
-版本 `1.4.0`，版本号 `32`，包名 `com.enoogo.materiallong`。基于 Lianye NavFix 0.1.24。需要 JDK 17、Android SDK Platform 35、Build Tools 35.0.0 和 Gradle 8.13。设置 `ANDROID_HOME`，或在根目录 `local.properties` 中配置 `sdk.dir`。
+版本 `1.4.1`，版本号 `33`，包名 `com.enoogo.materiallong`。基于 Lianye NavFix 0.1.24。需要 JDK 17、Android SDK Platform 35、Build Tools 35.0.0 和 Gradle 8.13。设置 `ANDROID_HOME`，或在根目录 `local.properties` 中配置 `sdk.dir`。
 
 在 Windows PowerShell 中运行下面的命令。
 
@@ -129,7 +129,7 @@
 .\gradlew.bat assembleRelease -PlocalTestSigning=true
 ```
 
-安装包输出到 `app/build/outputs/apk/release/app-release.apk`。该参数使用本机 Android 调试证书签署经过 R8 优化的 Release 构建。GitHub 的 1.4.0 安装包沿用 1.3.1 的调试证书，便于覆盖安装。自己构建的证书通常不同，独立发布应使用自行保管的正式证书，去掉上述签名参数，并通过环境变量或未提交的 `local.properties` 设置 `storeFile`、`storePassword`、`keyAlias`、`keyPassword`。
+安装包输出到 `app/build/outputs/apk/release/app-release.apk`。该参数使用本机 Android 调试证书签署经过 R8 优化的 Release 构建。GitHub 的 1.4.1 安装包沿用 1.3.1 和 1.4.0 的调试证书，便于覆盖安装。自己构建的证书通常不同，独立发布应使用自行保管的正式证书，去掉上述签名参数，并通过环境变量或未提交的 `local.properties` 设置 `storeFile`、`storePassword`、`keyAlias`、`keyPassword`。
 
 - [连续截图测试](app/src/test/java/com/enoogo/materiallong/engine/ContinuousCaptureTest.kt) 覆盖没有停稳帧的滚动、单像素尾段、重复段落、反向滑动、停顿、到底、失去授权和 PNG 像素核对。
 - [截图入口测试](app/src/androidTest/java/com/enoogo/materiallong/ui/main/CaptureEntryTest.kt) 验证齿轮、下拉选项和添加磁贴。[离线测试页](app/src/androidTest/java/com/enoogo/materiallong/test/CaptureFixtureActivity.java) 提供中文练习页和 28 段带编号的列表。
@@ -137,6 +137,6 @@
 
 ## 开源许可
 
-保留原项目的 [MIT 许可与版权声明](LICENSE)。[应用图标](docs/logo.svg)将 Material Long 的 M 和 L 共用一笔，顺时针旋转 90°。上方五道折返的蓝线代表屏幕上的文字行，末端向下延伸，表示长截图。桌面图标、启动画面与快捷设置磁贴使用同一轮廓。
+保留原项目的 [MIT 许可与版权声明](LICENSE)。[应用图标](docs/logo.svg)将 Material Long 的 M 和 L 共用一笔，顺时针旋转 90°。压扁的 M 像屏幕上一行行文字，L 的末笔向下延伸，表示长截图。蓝紫色线条由等粗的圆头笔连续画成，笔迹沿直线折返，转角保留圆形笔尖扫过的弧度。桌面图标、启动画面与快捷设置磁贴使用同一轮廓。
 
 设置等操作图标使用 Google [Material Symbols Rounded](https://developers.google.com/fonts/docs/material_symbols)，以 VectorDrawable 随应用提供，遵循 [Apache License 2.0](app/src/main/assets/Material-Symbols-LICENSE.txt)。

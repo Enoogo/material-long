@@ -41,7 +41,7 @@ class LauncherMarkTest {
         mono.recycle()
     }
 
-    @Test fun smallTileKeepsSeparateRows() {
+    @Test fun smallTileKeepsTheFourFoldsAndLongStem() {
         val tile = render(R.drawable.ic_tile, 48)
         var lines = 0
         var ink = false
@@ -50,7 +50,9 @@ class LauncherMarkTest {
             if (!ink && filled) lines++
             ink = filled
         }
-        assertEquals(5, lines)
+        // Clockwise ML has four cross strokes and one long downward stroke.
+        assertEquals(4, lines)
+        for (y in 26..45) assertTrue(Color.alpha(tile.getPixel(14, y)) >= 128)
         tile.recycle()
     }
 }

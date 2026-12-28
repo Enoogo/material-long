@@ -3,8 +3,8 @@
     android:viewportWidth="100" android:viewportHeight="100">
     <group android:scaleX="0.67" android:scaleY="0.67"
         android:translateX="16.5" android:translateY="16.5">
-        <path android:pathData="M68 23 L35 23 C29.1 23 29.1 31.3 35 31.3 L72.5 31.3 C78.4 31.3 78.4 39.6 72.5 39.6 L42.5 39.6 C36.6 39.6 36.6 47.9 42.5 47.9 L72.5 47.9 C78.4 47.9 78.4 56.2 72.5 56.2 L36 56.2 Q30.5 56.2 30.5 61.7 L30.5 87"
-            android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round"
+        <path android:pathData="M33 22 L72.4 22 L72.4 28 L39.7 30 L39.7 36 L72.4 38 L72.4 44 L33 44 L33 89"
+            android:strokeWidth="4.6" android:strokeLineCap="round" android:strokeLineJoin="round"
             android:strokeColor="#FFFFFF" />
     </group>
 </vector>
