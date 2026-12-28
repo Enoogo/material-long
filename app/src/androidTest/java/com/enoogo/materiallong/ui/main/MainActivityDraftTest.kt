@@ -34,6 +34,13 @@ class MainActivityDraftTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val repository get() = App.instance.appComponent.materialLongRepository
 
+    // Activity.startActivity delivers singleTop intents asynchronously on the device.
+    private fun waitForScreen(text: String) {
+        compose.waitUntil(5_000) {
+            runCatching { compose.onNodeWithText(text).assertIsDisplayed() }.isSuccess
+        }
+    }
+
     @Test
     fun savedCaptureReturnsToFreshHome() {
         val preferences = compose.activity.getPreferences(android.content.Context.MODE_PRIVATE)
@@ -61,7 +68,7 @@ class MainActivityDraftTest {
                     putExtra("open_draft", true)
                 })
             }
-            compose.onNodeWithText(localized("长图", "Long image")).assertIsDisplayed()
+            waitForScreen(localized("长图", "Long image"))
             compose.runOnUiThread {
                 compose.activity.startActivity(Intent(context, MainActivity::class.java).apply {
                     action = Intent.ACTION_MAIN
@@ -69,16 +76,14 @@ class MainActivityDraftTest {
                     flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
                 })
             }
+            waitForScreen(context.getString(R.string.home_enable))
             compose.onNodeWithText(context.getString(R.string.home_enable)).assertIsDisplayed().performClick()
             compose.onNodeWithText(localized("当前长图未保存", "Current image is not saved")).assertDoesNotExist()
             compose.waitUntil(5_000) { repository.draft.value == null }
             val preparationTitle = if (android.os.Build.VERSION.SDK_INT == 29)
                 localized("允许屏幕捕获", "Allow screen capture") else localized("开启自动截图", "Enable automatic capture")
             // Draft removal precedes the sheet's animated presentation on a real device.
-            compose.waitUntil(5_000) {
-                runCatching { compose.onNodeWithText(preparationTitle).assertIsDisplayed(); true }.getOrDefault(false)
-            }
-            compose.onNodeWithText(preparationTitle).assertIsDisplayed()
+            waitForScreen(preparationTitle)
         } finally {
             preferences.edit().putString("capture_mode", previousMode).commit()
             assertTrue(repository.discardDraft())
@@ -120,9 +125,9 @@ class MainActivityDraftTest {
                 putExtra("open_draft", true)
             })
         }
-        compose.onNodeWithText(localized("长图", "Long image")).assertIsDisplayed()
+        waitForScreen(localized("长图", "Long image"))
         screenshot("preview-light")
-        compose.onNodeWithText(localized("裁剪", "Crop")).performClick()
+        compose.onNodeWithContentDescription(localized("裁剪", "Crop")).performClick()
         screenshot("crop-light")
         compose.onNodeWithContentDescription(localized("左上裁剪角", "Top left crop corner")).performTouchInput {
             swipe(center, center + Offset(50f, 60f))
@@ -143,7 +148,7 @@ class MainActivityDraftTest {
         screenshot("home-with-draft")
         compose.onNodeWithText(context.getString(R.string.home_continue_draft)).performClick()
         assertEquals(applied, repository.draft.value!!.edits)
-        compose.onNodeWithText(localized("裁剪", "Crop")).performClick()
+        compose.onNodeWithContentDescription(localized("裁剪", "Crop")).performClick()
         compose.onNodeWithText(localized("还原", "Reset")).performClick()
         compose.onNodeWithText(localized("取消", "Cancel")).performClick()
         assertEquals(applied, repository.draft.value!!.edits)

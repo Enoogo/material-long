@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.enoogo.materiallong.R
 import com.enoogo.materiallong.domain.model.CaptureMode
+import com.enoogo.materiallong.domain.model.ScrollMode
 import com.enoogo.materiallong.platform.AccessibilityHelpState
 import com.enoogo.materiallong.platform.RestrictionStatus
 import com.enoogo.materiallong.platform.DeviceVendor
@@ -68,7 +69,10 @@ fun AboutBottomSheet(
     onOpenAccessibilitySettings: () -> Unit = {},
     accessibilityHelpState: AccessibilityHelpState = AccessibilityHelpState.resolve(
         isServiceConnected, false, RestrictionStatus.UNKNOWN, Build.VERSION.SDK_INT),
-    onUseManualCapture: (() -> Unit)? = null
+    onUseManualCapture: (() -> Unit)? = null,
+    scrollMode: ScrollMode = ScrollMode.CONTINUOUS,
+    onSelectScrollMode: ((ScrollMode) -> Unit)? = null,
+    onAddTile: () -> Unit = {}
 ) {
     ModalBottomSheet(onDismissRequest = onDismissRequest, sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow, modifier = modifier) {
@@ -76,7 +80,8 @@ fun AboutBottomSheet(
             onOpenAppDetailsSettings, onOpenBatteryOptimization, onCopyAdbCommand,
             Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
             isServiceConnected, isOverlayVisible, onHideOverlay, onStopService,
-            captureMode, isBusy, isModeBusy, onOpenAccessibilitySettings, accessibilityHelpState, onUseManualCapture
+            captureMode, isBusy, isModeBusy, onOpenAccessibilitySettings, accessibilityHelpState, onUseManualCapture,
+            scrollMode = scrollMode, onSelectScrollMode = onSelectScrollMode, onAddTile = onAddTile
         )
     }
 }
@@ -99,11 +104,16 @@ fun AboutSheetContent(
         isServiceConnected, false, RestrictionStatus.UNKNOWN, Build.VERSION.SDK_INT),
     onUseManualCapture: (() -> Unit)? = null,
     vendor: DeviceVendor = DeviceVendorDetector.currentVendor,
-    androidRelease: String = Build.VERSION.RELEASE
+    androidRelease: String = Build.VERSION.RELEASE,
+    scrollMode: ScrollMode = ScrollMode.CONTINUOUS,
+    onSelectScrollMode: ((ScrollMode) -> Unit)? = null,
+    onAddTile: () -> Unit = {}
 ) {
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Text(stringResource(R.string.about_title), style = MaterialTheme.typography.headlineSmall)
+        CaptureSettings(scrollMode, onSelectScrollMode, onAddTile, isBusy)
+        HorizontalDivider()
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(when (captureMode) {
                 CaptureMode.MANUAL -> uiText("手动长截图", "Manual capture")
@@ -112,10 +122,16 @@ fun AboutSheetContent(
             }, style = MaterialTheme.typography.titleSmall)
             Text(if (captureMode == CaptureMode.STITCH)
                 uiText("从相册或文件中选择多张图片，应用会在本机自动寻找接缝。", "Choose several images from Photos or Files. Seams are found locally on this device.")
+                else if (scrollMode == ScrollMode.CONTINUOUS)
+                    uiText("双击目标页面右侧的紫色短线开始。短线隐藏后，再次双击原处即可结束。", "Double-tap the purple line on the right to start. The line disappears. Double-tap the same spot to stop.")
                 else uiText("打开目标页面，点悬浮球上的「开始截图」。", "Open the page and tap Capture on the floating control."),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(if (captureMode == CaptureMode.STITCH)
                 uiText("按从上到下的顺序排列图片。没有可靠重叠的两张图会直接上下拼接。", "Arrange the images from top to bottom. If a reliable overlap is missing, both images are kept in full.")
+                else if (scrollMode == ScrollMode.CONTINUOUS && captureMode == CaptureMode.MANUAL)
+                    uiText("向上匀速滑动，无需逐屏停顿。检测到底部时自动结束。", "Swipe up steadily without pausing between screens. Capture stops when the bottom is detected.")
+                else if (scrollMode == ScrollMode.CONTINUOUS)
+                    uiText("应用会自动向下滚动，检测到底部时结束。也可用磁贴直接启动。", "The page scrolls automatically until the bottom is detected. You can also start directly from the tile.")
                 else if (captureMode == CaptureMode.MANUAL)
                 uiText("按指引向上滑，松手稍停。截够后点「结束」。", "Swipe up along the guide, release and pause. Tap Finish when you have enough.")
                 else uiText("Material Long会自动滚动。截够后点「结束」。", "Material Long scrolls automatically. Tap Finish when you have enough."),
@@ -140,12 +156,16 @@ fun AboutSheetContent(
                     Text(uiText("停用本次截图", "Stop this capture session"))
                 }
             } else {
-                if (isOverlayVisible) SheetAction(R.string.home_hide_overlay, onHideOverlay, !isBusy)
+                if (isOverlayVisible && scrollMode == ScrollMode.CONTINUOUS) {
+                    OutlinedButton(onClick = onHideOverlay, enabled = !isBusy, modifier = Modifier.fillMaxWidth()) {
+                        Text(uiText("隐藏双击区", "Hide double-tap area"))
+                    }
+                } else if (isOverlayVisible) SheetAction(R.string.home_hide_overlay, onHideOverlay, !isBusy)
                 SheetAction(R.string.home_disable_service, onStopService, !isBusy)
-                Text(uiText("隐藏按钮后，截图服务仍开启。", "Hiding the button keeps the service enabled."),
+                Text(uiText("隐藏控件后，截图服务仍开启。", "Hiding the control keeps the service enabled."),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            HapticToggle()
+            if (scrollMode == ScrollMode.INTERMITTENT) HapticToggle()
         }
         DiagnosticsSection()
         AppAboutSection()

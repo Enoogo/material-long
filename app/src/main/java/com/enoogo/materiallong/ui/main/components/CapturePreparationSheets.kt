@@ -65,14 +65,17 @@ fun AutomaticCapturePreparationSheet(
 fun ManualCaptureControlSheet(
     onDismissRequest: () -> Unit,
     onEnableOverlay: () -> Unit,
-    isBusy: Boolean = false
+    isBusy: Boolean = false,
+    continuous: Boolean = false
 ) {
     ModalBottomSheet(onDismissRequest = onDismissRequest, containerColor = MaterialTheme.colorScheme.background,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Text(uiText("允许悬浮球", "Allow floating control"), style = MaterialTheme.typography.titleLarge)
-            Text(uiText("用悬浮球开始、结束，并查看滑动提示。", "Use the floating control to start, finish and see swipe guidance."),
+            Text(if (continuous) uiText("允许在其他应用上层显示", "Allow display over other apps")
+                else uiText("允许悬浮球", "Allow floating control"), style = MaterialTheme.typography.titleLarge)
+            Text(if (continuous) uiText("用屏幕右侧中间的双击区开始和结束。提示消失后，向上滑动即可连续截图。", "Double-tap the middle of the right edge to start and stop. Swipe up once the hint disappears.")
+                else uiText("用悬浮球开始、结束，并查看滑动提示。", "Use the floating control to start, finish and see swipe guidance."),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             MaterialLongPrimaryButton(onClick = onEnableOverlay, enabled = !isBusy, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.preflight_btn_confirm))

@@ -9,8 +9,11 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.combine
 import com.enoogo.materiallong.App
 import com.enoogo.materiallong.domain.model.CaptureCompletion
+import com.enoogo.materiallong.domain.model.CaptureProgress
+import com.enoogo.materiallong.service.capture.MaterialLongMediaProjectionService
 import com.enoogo.materiallong.domain.model.CaptureMode
 import com.enoogo.materiallong.domain.model.ManualPhase
+import com.enoogo.materiallong.domain.model.ScrollMode
 import com.enoogo.materiallong.engine.*
 import com.enoogo.materiallong.engine.model.MaterialLongState
 import com.enoogo.materiallong.service.capture.FrameCapturerFactory
@@ -19,6 +22,7 @@ import com.enoogo.materiallong.service.gesture.AccessibilityGestureDispatcher
 import com.enoogo.materiallong.service.gesture.AutoScrollCommandFactory
 import com.enoogo.materiallong.service.gesture.AntiFlingController
 import com.enoogo.materiallong.ui.floating.FloatingOverlayManager
+import com.enoogo.materiallong.ui.floating.ContinuousOverlay
 import com.enoogo.materiallong.ui.floating.RegionSelectionOverlay
 import com.enoogo.materiallong.ui.main.MainActivity
 import java.lang.ref.WeakReference
@@ -26,6 +30,11 @@ import java.lang.ref.WeakReference
 class MaterialLongAccessibilityService : AccessibilityService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var overlayManager: FloatingOverlayManager? = null
+    private var edge: ContinuousOverlay? = null
+    private var manualSignals: ScrollSignals? = null
+    private var controlsRequested = false
+    @Volatile private var finishBeforeFirstFrame = false
+    private val continuous get() = repository.scrollMode.value == ScrollMode.CONTINUOUS
     private var materialLongEngine: MaterialLongEngine? = null
     private var frameCapturer: FrameCapturer? = null
     private var captureJob: Job? = null
@@ -54,24 +63,40 @@ class MaterialLongAccessibilityService : AccessibilityService() {
         })
         val engine = MaterialLongEngine(OverlapMatcher(screenDensity = resources.displayMetrics.density), AntiFlingController(AccessibilityGestureDispatcher(this)), store, capturer)
         materialLongEngine = engine
+        edge = ContinuousOverlay(this, wm, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            onStart = { if (tileStart?.isActive != true) beginAutoCapture?.invoke() },
+            onFinish = { finishBeforeFirstFrame = true; engine.stop() }, onCancel = { hideControls() })
         beginAutoCapture = capture@{
             if (repository.captureMode.value != CaptureMode.AUTO || repository.manualSession.value.phase != ManualPhase.IDLE) return@capture
             if (repository.draft.value?.isSaved == false) openPreview()
             else if (captureJob?.isActive != true) {
+                val live = continuous
+                if (live) {
+                    if (edge?.attached != true || previewVisible) return@capture
+                    finishBeforeFirstFrame = false
+                    edge?.begin()
+                }
                 captureJob = serviceScope.launch(Dispatchers.IO) {
                     try {
+                        if (live && !withContext(Dispatchers.Main) { edge?.awaitClear() == true }) return@launch
                         if (repository.draft.value != null && !repository.discardDraft()) return@launch
                         if (!repository.startWeaving()) return@launch
+                        App.instance.exportCoordinator.clearMessage()
                         val region = CaptureRegionStore.load(this@MaterialLongAccessibilityService)
                         val command = AutoScrollCommandFactory.build(
                             region,
-                            overlay?.controlBounds,
+                            if (live) edge?.bounds else overlay?.controlBounds,
                             resources.displayMetrics.density
                         )
-                        val tiles = engine.startWeaving(
-                            scrollCommand = command,
-                            onProgress = { repository.updateProgress(it.frameCount, it.stitchedHeightPx, it.viewportHeightPx) }
-                        )
+                        val progress: (CaptureProgress) -> Unit = {
+                            if (live && it.frameCount == 1) {
+                                if (finishBeforeFirstFrame) engine.stop()
+                                else serviceScope.launch { edge?.confirm() }
+                            }
+                            repository.updateProgress(it.frameCount, it.stitchedHeightPx, it.viewportHeightPx)
+                        }
+                        val tiles = if (live) engine.startContinuousWeaving(ScrollSignals(), command, progress)
+                            else engine.startWeaving(scrollCommand = command, onProgress = progress)
                         if (engine.state.value == MaterialLongState.COMPLETED) repository.finishWeaving(tiles, engine.completionReason)
                         else repository.failWeaving(engine.failureMessage ?: "capture_interrupted", tiles, engine.completionReason)
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -86,7 +111,13 @@ class MaterialLongAccessibilityService : AccessibilityService() {
                         // Same exit as the proven bubble flow: retire the floating control and
                         // hand the result to the preview.
                         withContext(Dispatchers.Main) {
-                            overlay?.dismissOverlay()
+                            controlsRequested = false
+                            if (live) {
+                                edge?.hide()
+                                if (Build.VERSION.SDK_INT == 29) MaterialLongMediaProjectionService.stop(this@MaterialLongAccessibilityService)
+                                repository.setOverlayVisible(false)
+                                getSharedPreferences("overlay", MODE_PRIVATE).edit().putBoolean("enabled", false).apply()
+                            } else overlay?.dismissOverlay()
                             openPreview()
                         }
                     }
@@ -106,7 +137,7 @@ class MaterialLongAccessibilityService : AccessibilityService() {
         overlayManager = overlay
         overlay.setPreviewVisible(previewVisible)
         serviceScope.launch {
-            combine(repository.isProjectionGranted, repository.captureMode, repository.manualSession) { granted, mode, manual ->
+            combine(repository.isProjectionGranted, repository.captureMode, repository.manualSession, repository.scrollMode) { granted, mode, manual, _ ->
                 granted && mode == CaptureMode.AUTO && manual.phase == ManualPhase.IDLE
             }.collect { granted ->
                 if (!granted && captureJob?.isActive == true) {
@@ -115,9 +146,21 @@ class MaterialLongAccessibilityService : AccessibilityService() {
                     com.enoogo.materiallong.platform.MaterialLongLogStore.captureEvent("automatic mode unavailable", "reason=$reason")
                     engine.stop(reason)
                 }
-                if (granted && getSharedPreferences("overlay", MODE_PRIVATE).getBoolean("enabled", true)) overlay.show()
-                else overlay.hide()
+                controlsRequested = granted && getSharedPreferences("overlay", MODE_PRIVATE).getBoolean("enabled", !continuous)
+                renderControls()
             }
+        }
+    }
+
+    private fun renderControls() {
+        val visible = controlsRequested && regionOverlay?.isVisible != true
+        if (!continuous && visible) {
+            edge?.hide()
+            overlayManager?.show()
+        } else {
+            overlayManager?.hide()
+            if (visible && !previewVisible) edge?.show() else edge?.hide()
+            repository.setOverlayVisible(edge?.attached == true)
         }
     }
 
@@ -131,7 +174,7 @@ class MaterialLongAccessibilityService : AccessibilityService() {
             // Confirmed or cancelled: hand the floating icon back so the next tap starts
             // a capture instead of reopening this editor.
             regionOverlay = null
-            if (serviceBound) overlayManager?.show()
+            if (serviceBound) renderControls()
         }
         regionOverlay = editor
         editor.show()
@@ -145,13 +188,18 @@ class MaterialLongAccessibilityService : AccessibilityService() {
         try { startActivity(intent) } catch (_: RuntimeException) { /* Result remains available in the floating controls. */ }
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+            manualSignals?.scroll(event.scrollY, event.maxScrollY, event.toIndex, event.itemCount)
+        }
+    }
 
     override fun onInterrupt() {
         tileStart?.cancel()
         // Feedback interruption does not unbind the service or revoke permissions.
         materialLongEngine?.stop(CaptureCompletion.INTERRUPTED)
         overlayManager?.hide()
+        edge?.hide()
     }
 
     private fun releaseResources() {
@@ -160,6 +208,8 @@ class MaterialLongAccessibilityService : AccessibilityService() {
         materialLongEngine?.stop(CaptureCompletion.PERMISSION_LOST)
         captureJob?.cancel()
         repository.updateServiceConnected(false)
+        edge?.hide()
+        manualSignals = null
         overlayManager?.hide()
         regionOverlay?.hide()
         regionOverlay = null
@@ -183,12 +233,23 @@ class MaterialLongAccessibilityService : AccessibilityService() {
         private var instance: WeakReference<MaterialLongAccessibilityService>? = null
         private var previewVisible = false
         fun isConnected() = instance?.get()?.serviceBound == true
+        internal fun observeManualScroll(signals: ScrollSignals?) {
+            val service = instance?.get() ?: return
+            service.manualSignals = signals
+            // Subscribe only during an explicit session. No node or event text is accessed.
+            runCatching {
+                val info = service.serviceInfo ?: return
+                info.eventTypes = if (signals == null) 0 else AccessibilityEvent.TYPE_VIEW_SCROLLED
+                service.serviceInfo = info
+            }
+        }
         fun showControls(): Boolean {
             val service = instance?.get() ?: return false
             if (service.repository.captureMode.value != CaptureMode.AUTO || service.repository.manualSession.value.phase != ManualPhase.IDLE) return false
             if (!service.repository.isProjectionGranted.value) return false
             service.getSharedPreferences("overlay", MODE_PRIVATE).edit().putBoolean("enabled", true).apply()
-            service.overlayManager?.show()
+            service.controlsRequested = true
+            service.renderControls()
             return true
         }
         /** Opens the capture-region editor directly, without the intermediate bubble. */
@@ -196,6 +257,9 @@ class MaterialLongAccessibilityService : AccessibilityService() {
             val service = instance?.get() ?: return false
             if (!service.serviceBound) return false
             service.overlayManager?.hide()
+            service.edge?.hide()
+            service.controlsRequested = service.repository.captureMode.value == CaptureMode.AUTO &&
+                service.repository.isProjectionGranted.value
             service.openRegionEditor()
             return true
         }
@@ -206,12 +270,20 @@ class MaterialLongAccessibilityService : AccessibilityService() {
         fun hideControls() {
             instance?.get()?.let { service ->
                 service.getSharedPreferences("overlay", MODE_PRIVATE).edit().putBoolean("enabled", false).apply()
-                service.overlayManager?.hide()
+                service.controlsRequested = false
+                service.renderControls()
             }
         }
         fun setPreviewVisible(visible: Boolean) {
             previewVisible = visible
             instance?.get()?.overlayManager?.setPreviewVisible(visible)
+            instance?.get()?.let {
+                if (visible && it.continuous && it.captureJob?.isActive == true) {
+                    it.finishBeforeFirstFrame = true
+                    it.materialLongEngine?.stop()
+                }
+                if (it.continuous) it.renderControls()
+            }
         }
         fun tileReady(): Boolean {
             val service = instance?.get() ?: return false
@@ -228,8 +300,8 @@ class MaterialLongAccessibilityService : AccessibilityService() {
             service.tileStart = service.serviceScope.launch {
                 // SystemUI owns the shade animation. Never inject a gesture to close it.
                 if (!showControls()) return@launch
-                // Let WindowManager position the Finish control before choosing the stroke.
-                delay(550)
+                // Wait for the shade and rounded-corner transition to leave the first frame.
+                delay(1000)
                 service.tileStart = null
                 if (!tileReady() || service !== instance?.get() ||
                     service.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked ||

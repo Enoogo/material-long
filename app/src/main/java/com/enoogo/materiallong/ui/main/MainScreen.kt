@@ -63,6 +63,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import com.enoogo.materiallong.R
 import com.enoogo.materiallong.domain.model.CaptureMode
+import com.enoogo.materiallong.domain.model.ScrollMode
 import com.enoogo.materiallong.domain.model.Draft
 import com.enoogo.materiallong.domain.model.ManualCaptureState
 import com.enoogo.materiallong.domain.model.ManualPhase
@@ -113,6 +114,8 @@ fun MainScreen(
     onCaptureRegionEdited: (Int, Int, Int, Int) -> Unit = { _, _, _, _ -> },
     onEditCaptureRegion: () -> Unit = {},
     onAddTile: () -> Unit = {},
+    scrollMode: ScrollMode = ScrollMode.CONTINUOUS,
+    onSelectScrollMode: (ScrollMode) -> Unit = {},
     stitch: StitchUiState = StitchUiState(),
     onPickImages: (Boolean) -> Unit = {},
     onImagesChange: (List<Uri>) -> Unit = {},
@@ -123,6 +126,7 @@ fun MainScreen(
     var showAbout by rememberSaveable { mutableStateOf(false) }
     val currentDraft = (draft != null || hasDraft) && !(draft?.isSaved ?: isDraftSaved)
     val isStitch = captureMode == CaptureMode.STITCH
+    val continuous = scrollMode == ScrollMode.CONTINUOUS
     val busy = isBusy || uiState.isCapturing || stitch.busy
     val preparing = captureMode == CaptureMode.MANUAL && manualSession.phase in listOf(ManualPhase.PREPARING, ManualPhase.READY, ManualPhase.FIRST_FAILED)
     val modeBusy = busy || manualSession.phase !in listOf(ManualPhase.IDLE, ManualPhase.READY, ManualPhase.FIRST_FAILED)
@@ -143,9 +147,7 @@ fun MainScreen(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            MainTopBar(onShowAbout = { showAbout = true }, onAddTile =
-                if (!currentDraft && !busy && captureMode == CaptureMode.AUTO && Build.VERSION.SDK_INT >= 33)
-                    onAddTile else null)
+            MainTopBar(onSettings = { showAbout = true })
         },
         bottomBar = {
             Box(Modifier.fillMaxWidth().navigationBarsPadding(), contentAlignment = Alignment.Center) {
@@ -262,21 +264,24 @@ fun MainScreen(
                         onCaptureRegionEdited(it.left, it.top, it.right, it.bottom)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(painterResource(R.drawable.ic_lock), null, Modifier.size(16.dp), tint = colors.tertiary)
-                        Text(stringResource(R.string.home_privacy), style = MaterialTheme.typography.bodySmall,
+                        Icon(painterResource(R.drawable.ic_info_circle), null, Modifier.size(16.dp), tint = colors.tertiary)
+                        Text(if (continuous) uiText("连续滚动 · 双击右侧紫线开始，再双击原处结束", "Continuous · Double-tap the right edge to start or stop")
+                            else uiText("间断滚动 · 用悬浮球开始或结束", "Intermittent · Use the floating control to start or stop"), style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant)
                     }
                 }
                 if (uiState.isCapturing) Text(
-                    uiText("返回要截的页面，点悬浮球上的「结束」。", "Return to the page and tap Finish on the floating control."),
+                    if (continuous) uiText("双击屏幕右侧中部结束。", "Double-tap the middle of the right edge to stop.")
+                    else uiText("返回要截的页面，点悬浮球上的「结束」。", "Return to the page and tap Finish on the floating control."),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 uiState.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
                 if (preparing) Text(
                     when (manualSession.phase) {
                         ManualPhase.PREPARING -> uiText("正在准备本次屏幕捕获。", "Preparing this screen capture session.")
-                        ManualPhase.FIRST_FAILED -> uiText("未截到画面。返回目标页面，点「重试」，或取消本次截图。", "No image was captured. Return to the page and tap Retry, or cancel this session.")
-                        else -> uiText("准备好了。打开要截的页面，点悬浮球上的「开始截图」。", "Ready. Open the page and tap Capture on the floating control.")
+                        else -> if (continuous) uiText("回到目标页面，双击屏幕右侧中部开始。", "Double-tap the middle of the right edge on the target page.")
+                            else if (manualSession.phase == ManualPhase.FIRST_FAILED) uiText("未截到画面。返回目标页面，点「重试」，或取消本次截图。", "No image was captured. Return to the page and tap Retry, or cancel this session.")
+                            else uiText("准备好了。打开要截的页面，点悬浮球上的「开始截图」。", "Ready. Open the page and tap Capture on the floating control.")
                     },
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -284,6 +289,9 @@ fun MainScreen(
         }
     }
     if (showAbout) AboutBottomSheet(
+        scrollMode = scrollMode,
+        onSelectScrollMode = onSelectScrollMode.takeIf { !busy && manualSession.phase == ManualPhase.IDLE },
+        onAddTile = onAddTile,
         onDismissRequest = { showAbout = false },
         onOpenAppDetailsSettings = onOpenAppDetailsSettings,
         onOpenBatteryOptimization = onOpenBatteryOptimization,

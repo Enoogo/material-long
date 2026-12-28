@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -62,12 +63,15 @@ class FloatingControlsTest {
                     onStartClick = { starts++ }, onStopClick = { finishes++ }, onPreviewClick = { previews++ })
             }
         }
-        compose.onNodeWithText(localized("开始截图", "Capture")).performClick()
+        val start = localized("开始长截图", "Start long screenshot")
+        compose.onNodeWithContentDescription(start).performClick()
         assertEquals(1, starts)
         for (active in listOf(ManualPhase.TAKING_FIRST, ManualPhase.RECORDING, ManualPhase.GAP)) {
             compose.runOnIdle { phase.value = active }
             compose.onNodeWithText(localized("结束", "Finish")).assertIsDisplayed().performClick()
             compose.onNodeWithText(localized("开始截图", "Capture")).assertDoesNotExist()
+            compose.onNodeWithContentDescription(start).assertDoesNotExist()
+            compose.onNodeWithContentDescription(localized("继续编辑长图", "Continue draft")).assertDoesNotExist()
             compose.onNodeWithText(localized("继续编辑", "Continue draft")).assertDoesNotExist()
         }
         assertEquals(3, finishes)

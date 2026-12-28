@@ -2,6 +2,8 @@ package com.enoogo.materiallong
 
 import android.app.Application
 import com.enoogo.materiallong.di.AppComponent
+import com.enoogo.materiallong.domain.model.CaptureMode
+import com.enoogo.materiallong.domain.model.ScrollMode
 
 import android.content.ComponentName
 import android.content.pm.PackageManager
@@ -24,6 +26,12 @@ class App : Application() {
         instance = this
         com.enoogo.materiallong.platform.MaterialLongLogStore.init(this)
         appComponent = AppComponent(filesDir)
+        // A tile or a restored accessibility service can start before MainActivity.
+        val activity = ComponentName(this, com.enoogo.materiallong.ui.main.MainActivity::class.java)
+        val prefs = getSharedPreferences(activity.shortClassName.removePrefix("."), MODE_PRIVATE)
+        val repository = appComponent.materialLongRepository
+        CaptureMode.entries.find { it.name == prefs.getString("capture_mode", null) }?.let(repository::setCaptureMode)
+        ScrollMode.entries.find { it.name == prefs.getString("scroll_mode", null) }?.let(repository::setScrollMode)
         persistenceScope.launch {
             for (task in draftTasks) {
                 try { task() } catch (error: Exception) { android.util.Log.e("DraftPersistence", "Draft operation failed", error) }

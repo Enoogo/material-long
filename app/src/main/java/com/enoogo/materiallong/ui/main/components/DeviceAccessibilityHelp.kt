@@ -51,7 +51,7 @@ internal fun DeviceAccessibilityHelp(
         AccessibilityHelpStatus.CONNECTED -> uiText("无障碍服务已连接。", "The accessibility service is connected.")
         AccessibilityHelpStatus.NOT_CONNECTED -> uiText("开关已开启，服务尚未连接。请在设置中关闭Material Long，再重新开启。", "The switch is on but the service is not connected. Turn Material Long off in Settings, then on again.")
         AccessibilityHelpStatus.RESTRICTED -> uiText("系统限制了此权限。先在应用信息中解除，再回来开启。", "The system has restricted this permission. Allow it in app information, then return to enable the service.")
-        AccessibilityHelpStatus.OFF -> uiText("用于自动滚动、截取画面和显示悬浮球。", "Used to scroll, capture screen images and show controls.")
+        AccessibilityHelpStatus.OFF -> uiText("用于自动滚动、截取画面和显示双击区或悬浮球。", "Used to scroll, capture screen images and show controls.")
     }
     Surface(
         modifier = Modifier.fillMaxWidth(),

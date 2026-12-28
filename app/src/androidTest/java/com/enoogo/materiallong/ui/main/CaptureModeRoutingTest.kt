@@ -69,7 +69,7 @@ class CaptureModeRoutingTest {
                 compose.activity.getPreferences(0).edit().putString("capture_mode", "MANUAL").commit()
             }
             compose.onNodeWithText(localized("自动滚动", "Auto")).performClick()
-            compose.onNodeWithContentDescription(localized("帮助", "Help")).performClick()
+            compose.onNodeWithContentDescription(localized("设置", "Settings")).performClick()
             compose.onNodeWithText(localized("前往设置", "Open settings")).performScrollTo().performClick()
             compose.runOnIdle {
                 assertEquals(1, monitor.hits)
@@ -77,7 +77,7 @@ class CaptureModeRoutingTest {
                 assertEquals("AUTO", compose.activity.getPreferences(0).getString("capture_mode", null))
             }
             // Opening settings keeps Help available when the user returns.
-            compose.onNodeWithText(localized("找不到Material Long？", "Cannot find Material Long?")).assertIsDisplayed()
+            compose.onNodeWithText(localized("找不到Material Long？", "Cannot find Material Long?")).performScrollTo().assertIsDisplayed()
         } finally {
             instrumentation.removeMonitor(monitor)
             compose.runOnUiThread {

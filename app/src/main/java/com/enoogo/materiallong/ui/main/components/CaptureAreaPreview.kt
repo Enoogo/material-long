@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
@@ -25,6 +26,10 @@ import androidx.compose.ui.unit.dp
 import com.enoogo.materiallong.platform.CaptureRegionStore
 import com.enoogo.materiallong.ui.common.uiText
 import kotlin.math.roundToInt
+
+internal const val MIN_PRECISION = 10
+internal const val MAX_PRECISION = 200
+internal const val DEFAULT_PRECISION = 100
 
 /** One uniform scale keeps screen pixels square, including on a 1080 × 2424 screen. */
 internal class AreaTransform(val screen: IntSize, canvas: IntSize, inset: Float) {
@@ -66,7 +71,7 @@ internal fun CaptureAreaPreview(
     onEdit: (IntRect) -> Unit
 ) {
     var topLeft by rememberSaveable { mutableStateOf(false) }
-    var precision by rememberSaveable { mutableIntStateOf(10) }
+    var precision by rememberSaveable { mutableIntStateOf(DEFAULT_PRECISION) }
     val currentArea by rememberUpdatedState(area)
     val edit by rememberUpdatedState(onEdit)
     val focus = LocalFocusManager.current
@@ -145,18 +150,19 @@ internal fun CaptureAreaPreview(
             Text(selected, style = MaterialTheme.typography.labelMedium, color = colors.primary)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("5×", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+            Text("${MIN_PRECISION}×", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
             val label = uiText("微调倍数", "Fine adjustment")
             Slider(value = precision.toFloat(), onValueChange = { precision = it.roundToInt() },
-                enabled = enabled, valueRange = 5f..50f, steps = 44,
+                enabled = enabled, valueRange = MIN_PRECISION.toFloat()..MAX_PRECISION.toFloat(),
+                steps = MAX_PRECISION - MIN_PRECISION - 1,
                 colors = SliderDefaults.colors(
                     inactiveTrackColor = colors.primary.copy(alpha = 0.15f),
-                    activeTickColor = colors.onPrimary.copy(alpha = 0.30f),
-                    inactiveTickColor = colors.primary.copy(alpha = 0.20f)),
+                    activeTickColor = Color.Transparent,
+                    inactiveTickColor = Color.Transparent),
                 modifier = Modifier.weight(1f).semantics { contentDescription = label; stateDescription = "${precision}×" })
-            Text("50×", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-            Box(Modifier.width(52.dp).background(colors.primaryContainer, MaterialTheme.shapes.medium)
-                .padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+            Text("${MAX_PRECISION}×", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+            Box(Modifier.widthIn(min = 56.dp).background(colors.primaryContainer, MaterialTheme.shapes.medium)
+                .padding(horizontal = 8.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
                 Text("${precision}×", style = MaterialTheme.typography.labelLarge, color = colors.onPrimaryContainer)
             }
         }

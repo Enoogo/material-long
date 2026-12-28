@@ -44,6 +44,36 @@ class MaterialLongEngine(
     var failureMessage: String? = null
         private set
 
+    internal suspend fun startContinuousWeaving(
+        signals: ScrollSignals,
+        scrollCommand: ControlledScrollCommand? = null,
+        onProgress: (CaptureProgress) -> Unit = {}
+    ): List<TileMetadata> {
+        if (!weaveMutex.tryLock()) return emptyList()
+        try {
+            isStopRequested = false
+            requestedStopReason = CaptureCompletion.USER_STOPPED
+            failureMessage = null
+            _state.value = MaterialLongState.CAPTURING
+            val session = ContinuousCapture(frameCapturer, tileStore, overlapMatcher, minimumFreeStorageBytes,
+                antiFlingController, signals, { if (isStopRequested) requestedStopReason else null }, onProgress)
+            val tiles = session.run(scrollCommand)
+            completionReason = session.reason
+            _state.value = when (completionReason) {
+                CaptureCompletion.COMPLETED, CaptureCompletion.USER_STOPPED -> MaterialLongState.COMPLETED
+                else -> {
+                    failureMessage = completionReason.name.lowercase()
+                    MaterialLongState.ERROR
+                }
+            }
+            MaterialLongLogStore.captureEvent("Completion", "continuous=$completionReason height=${tiles.sumOf { it.height }}")
+            return tiles
+        } finally {
+            runCatching { frameCapturer.releaseSession() }
+            weaveMutex.unlock()
+        }
+    }
+
     suspend fun startWeaving(
         maxFrames: Int = Int.MAX_VALUE,
         scrollCommand: ControlledScrollCommand? = null,

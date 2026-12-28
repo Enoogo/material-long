@@ -4,6 +4,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import com.enoogo.materiallong.ui.main.components.AreaTransform
+import com.enoogo.materiallong.ui.main.components.MIN_PRECISION
+import com.enoogo.materiallong.ui.main.components.MAX_PRECISION
+import com.enoogo.materiallong.ui.main.components.DEFAULT_PRECISION
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -19,7 +22,10 @@ class AreaTransformTest {
     }
 
     @Test fun fineDragUsesPhysicalDistanceInBothDirections() {
-        for (precision in 5..50) {
+        assertEquals(10, MIN_PRECISION)
+        assertEquals(200, MAX_PRECISION)
+        assertEquals(100, DEFAULT_PRECISION)
+        for (precision in MIN_PRECISION..MAX_PRECISION) {
             val step = precision.toFloat()
             assertEquals(area, map.drag(area, true, Offset(step - 0.1f, -step + 0.1f), false, precision))
             assertEquals(IntRect(40, 80, 931, 2098),

@@ -32,6 +32,10 @@ class AccessibilityFrameCapturer(
 
     override val contentTopInScreen: Int
         get() = CaptureRegionStore.load(service).top
+    override val contentBottomInScreen: Int
+        get() = CaptureRegionStore.load(service).bottom
+    // Leave headroom for the platform screenshot rate limit while dragging.
+    override val sampleIntervalMs: Long get() = 370L
 
     override val fullHeightMode: Boolean
         get() = CaptureRegionStore.isFullHeightMode(service)
@@ -43,6 +47,7 @@ class AccessibilityFrameCapturer(
 
     private val spare = AtomicReference<IntArray?>()
     @Volatile private var stopped = false
+    private var previousRequestMs = 0L
 
     override fun prepareSession() { stopped = false }
     override fun stopRetries() { stopped = true }
@@ -66,8 +71,13 @@ class AccessibilityFrameCapturer(
         return null
     }
 
-    private suspend fun requestScreenshot(): ScreenshotAttempt =
-        suspendCancellableCoroutine { continuation ->
+    private suspend fun requestScreenshot(): ScreenshotAttempt {
+        // Rate-limit from the actual API request, even if preparing the display
+        // or waiting for a compositor frame took longer than a sampling interval.
+        val remaining = previousRequestMs + sampleIntervalMs - android.os.SystemClock.elapsedRealtime()
+        if (remaining > 0L) kotlinx.coroutines.delay(remaining)
+        previousRequestMs = android.os.SystemClock.elapsedRealtime()
+        return suspendCancellableCoroutine { continuation ->
             val span = captureSpan
             service.takeScreenshot(
                 Display.DEFAULT_DISPLAY,
@@ -89,6 +99,8 @@ class AccessibilityFrameCapturer(
             )
         }
 
+    }
+
     private fun extractPixelSlice(result: AccessibilityService.ScreenshotResult, span: CaptureSpan): ScreenshotAttempt {
         val buffer = result.hardwareBuffer
         val colorSpace = result.colorSpace
@@ -109,13 +121,13 @@ class AccessibilityFrameCapturer(
             val bandBottom = (region?.bottom ?: fullHeight).coerceIn(bandTop + 1, fullHeight)
             // Full-height stitching extends each end once, so the band itself stays clean.
             val top = when (span) {
-                CaptureSpan.TOP_ONLY, CaptureSpan.FIRST -> 0
+                CaptureSpan.TOP_ONLY, CaptureSpan.FIRST, CaptureSpan.FULL -> 0
                 CaptureSpan.BAND -> bandTop
                 CaptureSpan.BOTTOM_ONLY -> bandBottom
             }
             val bottom = when (span) {
                 CaptureSpan.TOP_ONLY -> bandTop
-                CaptureSpan.BOTTOM_ONLY -> fullHeight
+                CaptureSpan.BOTTOM_ONLY, CaptureSpan.FULL -> fullHeight
                 CaptureSpan.BAND, CaptureSpan.FIRST -> bandBottom
             }
             val h = bottom - top

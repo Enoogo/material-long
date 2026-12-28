@@ -28,6 +28,9 @@ import com.enoogo.materiallong.engine.FrameCapturer
 import com.enoogo.materiallong.engine.FrameSample
 import com.enoogo.materiallong.engine.MaterialLongEngine
 import com.enoogo.materiallong.engine.OverlapMatcher
+import com.enoogo.materiallong.engine.ScrollSignals
+import com.enoogo.materiallong.service.MaterialLongAccessibilityService
+import com.enoogo.materiallong.ui.floating.ContinuousOverlay
 import com.enoogo.materiallong.engine.TileStore
 import com.enoogo.materiallong.engine.model.MaterialLongState
 import com.enoogo.materiallong.engine.model.PixelSlice
@@ -45,6 +48,9 @@ class MaterialLongMediaProjectionService : Service() {
     private var manualEngine: MaterialLongEngine? = null
     private var captureJob: Job? = null
     private var overlay: ManualFloatingOverlayManager? = null
+    private var edge: ContinuousOverlay? = null
+    private var signals: ScrollSignals? = null
+    private val continuous get() = edge != null
     private var feedback: ManualSessionFeedback? = null
     private var manual = false
     private var overlayFailed = false
@@ -130,7 +136,12 @@ class MaterialLongMediaProjectionService : Service() {
 
     private fun prepareManualSession() {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        overlay = ManualFloatingOverlayManager(this, wm, repository, scope,
+        if (repository.scrollMode.value == ScrollMode.CONTINUOUS) {
+            edge = ContinuousOverlay(this, wm, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                onStart = { beginManualCapture() },
+                onFinish = { stopManual(CaptureCompletion.USER_STOPPED) },
+                onCancel = { cancelPrepared() }, onContact = { signals?.contact() })
+        } else overlay = ManualFloatingOverlayManager(this, wm, repository, scope,
             onStart = { beginManualCapture() }, onFinish = { stopManual(CaptureCompletion.USER_STOPPED) },
             onUnavailable = { Handler(Looper.getMainLooper()).post { overlayFailed = true; refreshControls() } })
         overlay?.setProductVisible(productVisible)
@@ -185,12 +196,26 @@ class MaterialLongMediaProjectionService : Service() {
         if (!manual) return
         val state = feedback?.state ?: return
         repository.updateManualSession(state)
+        renderEdge(state)
         overlay?.render(state)
         updateNotification()
     }
 
+    private fun renderEdge(state: ManualCaptureState) {
+        val control = edge ?: return
+        when {
+            productVisible || state.control != ManualControl.OVERLAY -> control.hide()
+            state.phase == ManualPhase.READY || state.phase == ManualPhase.FIRST_FAILED -> {
+                if (control.show()) control.ready()
+                else { overlayFailed = true; refreshControls() }
+            }
+            state.phase == ManualPhase.TAKING_FIRST -> control.begin()
+        }
+    }
+
     private fun productVisibilityChanged(visible: Boolean) {
         overlay?.setProductVisible(visible)
+        feedback?.state?.let { renderEdge(it) }
         if (visible && feedback?.state?.phase in setOf(ManualPhase.TAKING_FIRST, ManualPhase.RECORDING, ManualPhase.GAP)) {
             stopManual(CaptureCompletion.INTERRUPTED)
         }
@@ -206,8 +231,16 @@ class MaterialLongMediaProjectionService : Service() {
         stopReason = null
         current.begin()
         publish()
+        val live = edge
+        val motion = if (live == null) null else ScrollSignals()
+        signals = motion
+        if (motion != null) MaterialLongAccessibilityService.observeManualScroll(motion)
         val owner = sessionId
         captureJob = scope.launch(Dispatchers.IO) {
+            if (live != null && !withContext(Dispatchers.Main) { live.awaitClear() }) {
+                withContext(Dispatchers.Main) { finishSession(false, CaptureCompletion.FRAME_UNAVAILABLE) }
+                return@launch
+            }
             if (stopReason != null && stopReason != CaptureCompletion.USER_STOPPED) {
                 withContext(Dispatchers.Main) { finishSession(false, stopReason ?: CaptureCompletion.INTERRUPTED) }
                 return@launch
@@ -216,7 +249,17 @@ class MaterialLongMediaProjectionService : Service() {
                 withContext(Dispatchers.Main) { finishSession(false, CaptureCompletion.INTERRUPTED, cancelled = true) }
                 return@launch
             }
-            val tiles = engine.startManualWeaving(onProgress = { progress ->
+            val tiles = if (motion != null) engine.startContinuousWeaving(motion) { progress ->
+                repository.updateProgress(progress.frameCount, progress.stitchedHeightPx, progress.viewportHeightPx)
+                if (progress.frameCount == 1) scope.launch {
+                    if (owner == sessionId && feedback === current) {
+                        current.accepted(1)
+                        live?.confirm()
+                        stopReason?.let(engine::stop)
+                        publish()
+                    }
+                }
+            } else engine.startManualWeaving(onProgress = { progress ->
                 repository.updateProgress(progress.frameCount, progress.stitchedHeightPx, progress.viewportHeightPx)
                 scope.launch {
                     if (owner != sessionId || feedback !== current) return@launch
@@ -239,6 +282,7 @@ class MaterialLongMediaProjectionService : Service() {
                     publish()
                 }
             })
+            if (motion != null) withContext(NonCancellable + Dispatchers.Main) { stopObservingScroll() }
             if (tiles.isEmpty() && stopReason == null && MediaProjectionHolder.isReady() && !destroyed &&
                 engine.completionReason != CaptureCompletion.PERMISSION_LOST && engine.completionReason != CaptureCompletion.STORAGE_FULL) {
                 repository.failWeaving("first_frame_failed", tiles, engine.completionReason)
@@ -281,7 +325,7 @@ class MaterialLongMediaProjectionService : Service() {
         overlay?.hide()
         releaseProjection()
         repository.updateManualSession(ManualCaptureState(message = message))
-        if (hasContent && wasOverlay && stopReason == CaptureCompletion.USER_STOPPED && !destroyed) {
+        if (hasContent && wasOverlay && (stopReason == CaptureCompletion.USER_STOPPED || reason == CaptureCompletion.COMPLETED) && !destroyed) {
             try { startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("open_draft", true)) }
             catch (_: RuntimeException) { /* The retained draft remains available from the app. */ }
         }
@@ -289,7 +333,16 @@ class MaterialLongMediaProjectionService : Service() {
         stopSelf()
     }
 
+    private fun stopObservingScroll() {
+        if (signals == null) return
+        signals = null
+        MaterialLongAccessibilityService.observeManualScroll(null)
+    }
+
     private fun releaseProjection() {
+        stopObservingScroll()
+        edge?.hide()
+        edge = null
         val projection = currentProjection
         currentProjection = null
         overlay?.hide(); overlay = null
@@ -304,6 +357,7 @@ class MaterialLongMediaProjectionService : Service() {
 
     override fun onDestroy() {
         destroyed = true
+        edge?.hide()
         overlay?.hide()
         if (manual && !sessionFinished && captureJob?.isActive == true) {
             stopReason = CaptureCompletion.INTERRUPTED
@@ -339,7 +393,12 @@ class MaterialLongMediaProjectionService : Service() {
                 else localized("等待悬浮球权限", "Waiting for floating control permission")
             else -> localized("MaterialLong · 正在准备", "MaterialLong · Preparing")
         }
-        val copy = if (!manual) localized("点按返回MaterialLong", "Tap to return to MaterialLong") else when (state.phase) {
+        val copy = if (!manual) localized("点按返回MaterialLong", "Tap to return to MaterialLong")
+        else if (continuous) when (state.phase) {
+            ManualPhase.READY, ManualPhase.FIRST_FAILED -> localized("在目标页面双击屏幕右侧中部开始。", "Double-tap the middle of the right edge on the page to start.")
+            ManualPhase.RECORDING -> localized("向上滑动，双击屏幕右侧中部结束。", "Swipe up. Double-tap the middle of the right edge to stop.")
+            else -> localized("正在处理本次截图。", "Processing your capture.")
+        } else when (state.phase) {
             ManualPhase.READY -> if (state.control == ManualControl.OVERLAY)
                 localized("打开要截的页面，点悬浮球上的「开始截图」。", "Open the page and tap Capture on the floating control.")
                 else localized("返回MaterialLong，允许悬浮球后继续。", "Return to MaterialLong and allow the floating control to continue.")

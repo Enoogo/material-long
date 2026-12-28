@@ -21,6 +21,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
@@ -143,13 +145,16 @@ class AccessibilityHelpTest {
                     onOpenAccessibilitySettings = { settings++ }, accessibilityHelpState = AccessibilityHelpState())
             }
         }
-        compose.onNodeWithText("帮助").performClick()
+        compose.onNodeWithContentDescription("设置").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("使用自己滑动").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("开关无法开启？").assertDoesNotExist()
         compose.onNodeWithText("使用自己滑动").performScrollTo().performClick()
         assertEquals(CaptureMode.MANUAL, mode.value)
         assertEquals(0, settings)
         compose.onNodeWithText("开始长截图").assertIsDisplayed()
-        compose.onNodeWithText("帮助").performClick()
+        compose.onNodeWithContentDescription("设置").performClick()
         compose.onNodeWithText("自己滑动无需开启无障碍。").assertIsDisplayed()
         compose.onNodeWithText("前往设置").assertDoesNotExist()
         compose.onNodeWithText("找不到Material Long？").assertDoesNotExist()
@@ -192,6 +197,9 @@ class AccessibilityHelpTest {
                     onDismissRequest = {}, onConfirm = { confirmed++ },
                     accessibilityHelpState = AccessibilityHelpState.resolve(false, false, RestrictionStatus.BLOCKED, 35))
             }
+        }
+        compose.waitUntil(5_000) {
+            runCatching { compose.onNodeWithText("无障碍受限制").assertIsDisplayed() }.isSuccess
         }
         compose.onNodeWithText("无障碍受限制").assertIsDisplayed()
         compose.onNodeWithText("前往设置").assertDoesNotExist()

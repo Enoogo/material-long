@@ -20,6 +20,10 @@ public class CaptureFixtureActivity extends Activity {
     }
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (getIntent().getBooleanExtra("guide", false)) {
+            showGuide();
+            return;
+        }
         float density = getResources().getDisplayMetrics().density;
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
@@ -73,5 +77,69 @@ public class CaptureFixtureActivity extends Activity {
             }
             setContentView(root);
         } else setContentView(scroll);
+    }
+
+    // Reproducible, offline Chinese page for the illustrated manual. The test APK
+    // is separate from the app. The six cards and their numbers scroll together.
+    private void showGuide() {
+        LinearLayout root = column();
+        root.setFitsSystemWindows(true);
+        root.setBackgroundColor(0xfff7f7fd);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        TextView title = label("长截图练习页", 20, 0xff202444, true);
+        title.setPadding(dp(24), dp(18), dp(24), dp(18));
+        title.setBackgroundColor(0xffe1e7ff);
+        root.addView(title);
+        scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        LinearLayout content = column();
+        content.setPadding(dp(18), dp(18), dp(18), dp(8));
+        String[][] tips = {
+            {"选好第一行", "把想保留的第一行放在屏幕上方。等图片加载好，再开始滚动。"},
+            {"留意右侧的紫线", "双击紫色短线开始。记住它的位置，截到一半也能双击原处结束。"},
+            {"平稳地往下读", "自己滑动时，手指从屏幕中间往上划。可以接着再划，也可以停下来看一会儿。"},
+            {"避开动态内容", "先暂停视频。遇到浮动工具栏，可以把截图范围缩到正文。"},
+            {"检查接缝", "左右滑动可能会切到别的页面。预览时，按顺序检查每个编号是否只出现一次。"},
+            {"保存长图", "确认最后一行完整，再裁掉多余的边缘。点保存，去相册查看导出的 PNG。"}
+        };
+        for (int i = 0; i < tips.length; ++i) {
+            boolean blue = i % 2 == 0;
+            LinearLayout card = column();
+            card.setPadding(dp(22), dp(21), dp(22), dp(23));
+            android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
+            background.setCornerRadius(dp(22));
+            background.setColor(blue ? 0xffe9edff : 0xffddf3eb);
+            card.setBackground(background);
+            card.addView(label("0" + (i + 1) + "   /   06", 14, blue ? 0xff4549a1 : 0xff166653, true));
+            TextView heading = label(tips[i][0], 23, 0xff202444, true);
+            heading.setPadding(0, dp(12), 0, dp(6));
+            card.addView(heading);
+            TextView body = label(tips[i][1], 17, 0xff394256, false);
+            body.setLineSpacing(dp(4), 1f);
+            card.addView(body);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+            params.bottomMargin = dp(14);
+            content.addView(card, params);
+        }
+        scroll.addView(content);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(root);
+    }
+
+    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
+
+    private LinearLayout column() {
+        LinearLayout view = new LinearLayout(this);
+        view.setOrientation(LinearLayout.VERTICAL);
+        return view;
+    }
+
+    private TextView label(String text, int size, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(size);
+        view.setTextColor(color);
+        view.getPaint().setFakeBoldText(bold);
+        return view;
     }
 }

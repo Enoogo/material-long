@@ -107,8 +107,6 @@ class MainActivity : ComponentActivity() {
         val prefs = getPreferences(MODE_PRIVATE)
         hasAttemptedEnable = prefs.getBoolean("attempted", false)
         hasEncounteredRestriction = prefs.getBoolean("restricted", false)
-        val storedMode = runCatching { CaptureMode.valueOf(prefs.getString("capture_mode", "AUTO")!!) }.getOrDefault(CaptureMode.AUTO)
-        repository.setCaptureMode(storedMode)
         pendingProjectionMode = runCatching { CaptureMode.valueOf(savedInstanceState?.getString("projection_mode") ?: "AUTO") }.getOrDefault(CaptureMode.AUTO)
         pendingManualLaunch = savedInstanceState?.getBoolean("manual_launch") ?: false
         waitingForAutomaticSettings = savedInstanceState?.getBoolean("automatic_settings") ?: false
@@ -140,6 +138,7 @@ class MainActivity : ComponentActivity() {
                     val overlay by repository.isOverlayVisible.collectAsState()
                     val draft by repository.draft.collectAsState()
                     val mode by repository.captureMode.collectAsState()
+                    val scrollMode by repository.scrollMode.collectAsState()
                     val manual by repository.manualSession.collectAsState()
                     val persistenceError by repository.lastPersistenceError.collectAsState()
                     val exporter = App.instance.exportCoordinator
@@ -240,6 +239,12 @@ class MainActivity : ComponentActivity() {
                             uiState = uiState, hasDraft = activeDraft != null && !capturing,
                             isDraftSaved = activeDraft?.isSaved == true, isOverlayVisible = overlay,
                             draft = activeDraft, captureMode = mode, manualSession = manual,
+                            scrollMode = scrollMode,
+                            onSelectScrollMode = { selection ->
+                                if (!busy && selection != scrollMode && repository.setScrollMode(selection)) {
+                                    getPreferences(MODE_PRIVATE).edit().putString("scroll_mode", selection.name).apply()
+                                }
+                            },
                             isBusy = busy,
                             stitch = stitching,
                             onPickImages = ::pickImages,
@@ -306,6 +311,7 @@ class MainActivity : ComponentActivity() {
                     }
                     if (showManualControls && mode == CaptureMode.MANUAL && manual.phase in listOf(ManualPhase.IDLE, ManualPhase.READY, ManualPhase.FIRST_FAILED)) {
                         ManualCaptureControlSheet(
+                            continuous = scrollMode == ScrollMode.CONTINUOUS,
                             onDismissRequest = { cancelManualPreparation() },
                             onEnableOverlay = { openOverlaySettings() }
                         )

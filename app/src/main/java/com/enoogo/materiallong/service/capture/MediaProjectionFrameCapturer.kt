@@ -42,6 +42,9 @@ class MediaProjectionFrameCapturer(
     private var imageReader: ImageReader? = null
     private var captureHandlerThread: HandlerThread? = null
     private var reusableBitmap: Bitmap? = null
+    private var sparePixels: IntArray? = null
+    private var wholeDisplay = true
+    override fun recycleFrame(frame: PixelSlice) { sparePixels = frame.pixels }
     private val frameSignal = Channel<Unit>(Channel.CONFLATED)
     private val acquisitionLock = Mutex()
     @Volatile private var contentVisible = true
@@ -51,7 +54,9 @@ class MediaProjectionFrameCapturer(
         get() = if (MediaProjectionHolder.isReady() && !sessionInvalid) CaptureCompletion.INTERRUPTED else CaptureCompletion.PERMISSION_LOST
 
     override val contentTopInScreen: Int
-        get() = CaptureRegionStore.load(context).top
+        get() = if (wholeDisplay) CaptureRegionStore.load(context).top else 0
+    override val contentBottomInScreen: Int
+        get() = if (wholeDisplay) CaptureRegionStore.load(context).bottom else Int.MAX_VALUE
 
     override val fullHeightMode: Boolean
         get() = CaptureRegionStore.isFullHeightMode(context)
@@ -259,25 +264,27 @@ class MediaProjectionFrameCapturer(
             // repeats it throughout the long image. The same crop honours the user's
             // capture rectangle; single-app projection is left untouched.
             val fullDisplay = SystemBarCrop.isFullDisplayFrame(context, imgWidth, imgHeight)
+            wholeDisplay = fullDisplay
             val region = if (fullDisplay) CaptureRegionStore.load(context) else null
             val left = (region?.left ?: 0).coerceIn(0, imgWidth - 1)
             val right = (region?.right ?: imgWidth).coerceIn(left + 1, imgWidth)
             val bandTop = (region?.top ?: 0).coerceIn(0, imgHeight - 1)
             val bandBottom = (region?.bottom ?: imgHeight).coerceIn(bandTop + 1, imgHeight)
             val top = when (captureSpan) {
-                CaptureSpan.TOP_ONLY, CaptureSpan.FIRST -> 0
+                CaptureSpan.TOP_ONLY, CaptureSpan.FIRST, CaptureSpan.FULL -> 0
                 CaptureSpan.BAND -> bandTop
                 CaptureSpan.BOTTOM_ONLY -> bandBottom
             }
             val bottom = when (captureSpan) {
                 CaptureSpan.TOP_ONLY -> bandTop
-                CaptureSpan.BOTTOM_ONLY -> imgHeight
+                CaptureSpan.BOTTOM_ONLY, CaptureSpan.FULL -> imgHeight
                 CaptureSpan.BAND, CaptureSpan.FIRST -> bandBottom
             }
             val usableHeight = bottom - top
 
             val width = right - left
-            val cleanPixels = IntArray(width * usableHeight)
+            val cleanPixels = sparePixels?.takeIf { it.size == width * usableHeight } ?: IntArray(width * usableHeight)
+            sparePixels = null
             bmp.getPixels(cleanPixels, 0, width, left, top, width, usableHeight)
             return PixelSlice(cleanPixels, width, usableHeight)
         } catch (e: Exception) {
@@ -290,6 +297,7 @@ class MediaProjectionFrameCapturer(
 
     override fun releaseSession() {
         captureSpan = CaptureSpan.BAND
+        sparePixels = null
         try {
             virtualDisplay?.release()
         } catch (e: Exception) {

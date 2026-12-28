@@ -150,8 +150,8 @@ internal class ManualFrameAnalyzer(private val matcher: OverlapMatcher) {
             refinedTop to refinedBottom else top to bottom
     }
 
-    private fun consistentStableFeatures(first: PixelSlice, second: PixelSlice,
-                                         top: Int, bottom: Int, displacement: Int): Boolean {
+    internal fun consistentStableFeatures(first: PixelSlice, second: PixelSlice,
+                                         top: Int, bottom: Int, displacement: Int, useMask: Boolean = true): Boolean {
         val startY = top + displacement
         val startX = (first.width * 0.08f).toInt()
         val endX = (first.width * 0.92f).toInt()
@@ -166,7 +166,7 @@ internal class ManualFrameAnalyzer(private val matcher: OverlapMatcher) {
             val row = (y - startY) / sampledStepY
             for (x in startX until endX - 2 step 4) {
                 val column = ((x - startX).toFloat() * (ALIGNMENT_COLUMNS - 1) / (endX - startX - 1)).toInt()
-                if (dynamicPixels[row * ALIGNMENT_COLUMNS + column]) continue
+                if (useMask && dynamicPixels[row * ALIGNMENT_COLUMNS + column]) continue
                 val a = first.getPixel(x, y)
                 val b = second.getPixel(x, y - displacement)
                 val contrast = maxOf(colorDifference(a, first.getPixel(x + 2, y)),

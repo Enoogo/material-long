@@ -6,12 +6,14 @@ import com.enoogo.materiallong.domain.model.CaptureCompletion
 /**
  * Pure Kotlin contract for frame acquisition, decoupled from Android Framework specifics.
  */
-enum class CaptureSpan { BAND, FIRST, TOP_ONLY, BOTTOM_ONLY }
+enum class CaptureSpan { BAND, FIRST, TOP_ONLY, BOTTOM_ONLY, FULL }
 
 interface FrameCapturer {
     val failureReason: CaptureCompletion get() = CaptureCompletion.PERMISSION_LOST
     /** Y of the first captured row in screen coordinates; non-zero when a region is selected. */
     val contentTopInScreen: Int get() = 0
+    val contentBottomInScreen: Int get() = Int.MAX_VALUE
+    val sampleIntervalMs: Long get() = 48L
 
     /** True when the user enabled full-height stitching. */
     val fullHeightMode: Boolean get() = false

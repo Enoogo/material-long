@@ -7,6 +7,8 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import com.enoogo.materiallong.domain.model.ScrollMode
 import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -26,6 +28,33 @@ import com.enoogo.materiallong.ui.main.components.AboutBottomSheet
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 class CaptureEntryTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun settingsOwnsTileHelpAndScrollStyle() {
+        val selection = mutableStateOf(ScrollMode.CONTINUOUS)
+        var tileRequests = 0
+        compose.setContent {
+            MaterialLongTheme {
+                MainScreen(
+                    MainUiState(false, true, false, RestrictedCardPhase.HIDDEN, R.string.vendor_hint_huawei),
+                    scrollMode = selection.value, onSelectScrollMode = { selection.value = it },
+                    onAddTile = { tileRequests++ },
+                    onPrimaryAction = {}, onResumeDraft = {}, onNewCapture = {}, onHideOverlay = {},
+                    onStopService = {}, onOpenAppDetailsSettings = {}, onOpenBatteryOptimization = {}, onCopyAdbCommand = {}
+                )
+            }
+        }
+        val tile = localized("添加快捷设置磁贴", "Add Quick Settings tile")
+        compose.onNodeWithContentDescription(tile).assertDoesNotExist()
+        compose.onNodeWithContentDescription(localized("帮助", "Help")).assertDoesNotExist()
+        compose.onNodeWithContentDescription(localized("设置", "Settings")).performClick()
+        compose.onNodeWithText(localized("连续滚动", "Continuous scrolling")).performClick()
+        compose.onNodeWithText(localized("间断滚动", "Intermittent scrolling")).performClick()
+        compose.runOnIdle { assertEquals(ScrollMode.INTERMITTENT, selection.value) }
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            compose.onNodeWithText(tile).performClick()
+            compose.runOnIdle { assertEquals(1, tileRequests) }
+        }
+    }
 
     @Test fun captureModesAreDirectlyReachableFromHome() {
         val mode = mutableStateOf(CaptureMode.AUTO)

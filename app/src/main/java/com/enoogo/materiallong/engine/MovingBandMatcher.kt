@@ -18,7 +18,7 @@ internal object MovingBandMatcher {
         abs((a and 255) - (b and 255))
     )
 
-    fun find(first: PixelSlice, second: PixelSlice, limit: Int, expected: Int?): Band? {
+    fun find(first: PixelSlice, second: PixelSlice, limit: Int, expected: Int?, candidate: Int? = null): Band? {
         val h = first.height
         if (h < 48 || second.height != h || first.width != second.width) return null
         val a = IntArray(h * COLS)
@@ -72,13 +72,13 @@ internal object MovingBandMatcher {
             }
         }
         if (lower != firstChange) {
-            search(a, b, changes, lower, bottom, limit, expected)?.let { return it }
+            search(a, b, changes, lower, bottom, limit, expected, candidate)?.let { return it }
         }
-        return search(a, b, changes, firstChange, bottom, limit, expected)
+        return search(a, b, changes, firstChange, bottom, limit, expected, candidate)
     }
 
     private fun search(a: IntArray, b: IntArray, changes: IntArray, top: Int, bottom: Int,
-                       limit: Int, expected: Int?): Band? {
+                       limit: Int, expected: Int?, candidate: Int?): Band? {
         val span = bottom - top
         val minShared = maxOf(24, span / 7)
         val maxShift = minOf(limit, span - minShared)
@@ -152,11 +152,14 @@ internal object MovingBandMatcher {
             errors[d] = residual.toFloat() / good
             scores[d] = good.toFloat() / samples - errors[d] * 0.012f
         }
-        for (d in 1..maxShift) score(d, coarseStep)
+        if (candidate != null) {
+            if (candidate !in 1..maxShift) return null
+            score(candidate, 1)
+        } else for (d in 1..maxShift) score(d, coarseStep)
         // A coarse stride can step right over a one-pixel divider or a glyph
         // edge. Recheck every credible offset at native vertical resolution
         // before using the stroke distance to disambiguate repeated items.
-        if (coarseStep > 1) {
+        if (candidate == null && coarseStep > 1) {
             for (d in 1..maxShift) if (scores[d] > 0f) score(d, 1)
         }
         val peak = scores.maxOrNull() ?: return null

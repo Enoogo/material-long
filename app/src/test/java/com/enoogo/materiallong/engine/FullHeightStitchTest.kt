@@ -64,14 +64,14 @@ class FullHeightStitchTest {
         override suspend fun captureFrame(): PixelSlice? {
             val top = when (span) {
                 CaptureSpan.BAND -> sim.bandTop
-                CaptureSpan.FIRST, CaptureSpan.TOP_ONLY -> 0
+                CaptureSpan.FIRST, CaptureSpan.TOP_ONLY, CaptureSpan.FULL -> 0
                 CaptureSpan.BOTTOM_ONLY -> sim.bandBottom
             }
             val bottom = when (span) {
                 CaptureSpan.BAND -> sim.bandBottom
                 CaptureSpan.FIRST -> sim.bandBottom
                 CaptureSpan.TOP_ONLY -> sim.bandTop
-                CaptureSpan.BOTTOM_ONLY -> sim.screenHeight
+                CaptureSpan.BOTTOM_ONLY, CaptureSpan.FULL -> sim.screenHeight
             }
             if (bottom <= top) return null
             val h = bottom - top

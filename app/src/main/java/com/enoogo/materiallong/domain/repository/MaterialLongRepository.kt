@@ -7,6 +7,7 @@ import android.os.Build
 import com.enoogo.materiallong.data.draft.DraftStore
 import com.enoogo.materiallong.domain.model.CaptureCompletion
 import com.enoogo.materiallong.domain.model.CaptureMode
+import com.enoogo.materiallong.domain.model.ScrollMode
 import com.enoogo.materiallong.domain.model.ManualCaptureState
 import com.enoogo.materiallong.domain.model.ManualPhase
 import com.enoogo.materiallong.domain.model.Draft
@@ -37,6 +38,8 @@ class MaterialLongRepository(private val draftStore: DraftStore? = null) {
     val isOverlayVisible: StateFlow<Boolean> = _isOverlayVisible.asStateFlow()
     private val _captureMode = MutableStateFlow(CaptureMode.AUTO)
     val captureMode: StateFlow<CaptureMode> = _captureMode.asStateFlow()
+    private val _scrollMode = MutableStateFlow(ScrollMode.CONTINUOUS)
+    val scrollMode = _scrollMode.asStateFlow()
     private val _manualSession = MutableStateFlow(ManualCaptureState())
     val manualSession: StateFlow<ManualCaptureState> = _manualSession.asStateFlow()
     private var captureId: String? = null
@@ -57,6 +60,13 @@ class MaterialLongRepository(private val draftStore: DraftStore? = null) {
     }
 
     fun updateManualSession(state: ManualCaptureState) { _manualSession.value = state }
+
+    @Synchronized
+    fun setScrollMode(mode: ScrollMode): Boolean {
+        if (_weavingState.value is WeavingState.Weaving || _manualSession.value.phase != ManualPhase.IDLE) return false
+        _scrollMode.value = mode
+        return true
+    }
 
     @Synchronized
     fun updateServiceConnected(connected: Boolean) {
