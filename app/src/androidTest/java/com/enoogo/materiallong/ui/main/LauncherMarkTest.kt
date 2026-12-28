@@ -41,6 +41,25 @@ class LauncherMarkTest {
         mono.recycle()
     }
 
+    @Test fun mReversesAtThreeAcuteVerticesWithoutVerticalConnectors() {
+        val mark = render(R.drawable.ic_launcher_monochrome, 1000)
+        // Map the shared 100-unit drawing into the adaptive foreground's inset.
+        fun ink(x: Double, y: Double) = Color.alpha(
+            mark.getPixel((165 + 6.7 * x).toInt(), (165 + 6.7 * y).toInt())
+        ) > 128
+
+        // Each diagonal reaches the tip itself. Short vertical return strokes
+        // at the right or left edge would fill the gaps beside these tips.
+        for (y in listOf(25.3, 40.7)) {
+            assertTrue(ink(62.5, y))
+            assertFalse(ink(72.4, y))
+        }
+        assertTrue(ink(39.7, 33.0))
+        assertFalse(ink(39.7, 30.0))
+        assertFalse(ink(39.7, 36.0))
+        mark.recycle()
+    }
+
     @Test fun smallTileKeepsTheFourFoldsAndLongStem() {
         val tile = render(R.drawable.ic_tile, 48)
         var lines = 0

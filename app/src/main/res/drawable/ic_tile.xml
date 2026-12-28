@@ -3,7 +3,7 @@
     android:viewportWidth="100" android:viewportHeight="100">
     <group android:scaleX="1.16" android:scaleY="1.16"
         android:translateX="-8" android:translateY="-8">
-        <path android:pathData="M33 22 L72.4 22 L72.4 28 L39.7 30 L39.7 36 L72.4 38 L72.4 44 L33 44 L33 89"
+        <path android:pathData="M33 22 L72.4 22 L39.7 33 L72.4 44 L33 44 L33 89"
             android:strokeWidth="4.6" android:strokeLineCap="round" android:strokeLineJoin="round"
             android:strokeColor="#FFFFFF" />
     </group>

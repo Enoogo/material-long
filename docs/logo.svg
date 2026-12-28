@@ -12,5 +12,5 @@
     </linearGradient>
   </defs>
   <circle cx="50" cy="50" r="50" fill="url(#bg)"/>
-  <path d="M33 22 L72.4 22 L72.4 28 L39.7 30 L39.7 36 L72.4 38 L72.4 44 L33 44 L33 89" fill="none" stroke="url(#blue)" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M33 22 L72.4 22 L39.7 33 L72.4 44 L33 44 L33 89" fill="none" stroke="url(#blue)" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
