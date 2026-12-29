@@ -13,6 +13,8 @@ import java.io.IOException
 /** One session only. Never infer the end of a manual scroll from elapsed time alone. */
 internal class ScrollSignals(private val now: () -> Long = { System.nanoTime() / 1_000_000 }) {
     private var endEvent = false
+    private var lastScrollY = -1
+    private var sawForwardScroll = false
     private var lastItemVisible = false
     private var unchangedAttempts = 0
     private var lastContact = -1000L
@@ -22,10 +24,16 @@ internal class ScrollSignals(private val now: () -> Long = { System.nanoTime() /
     @Synchronized fun scroll(y: Int, max: Int, lastItem: Int, count: Int) {
         // An adapter can expose its last item well before its last pixel.
         val hasRange = max > 0 && y >= 0
+        if (hasRange && lastScrollY >= 0 && y > lastScrollY) sawForwardScroll = true
+        lastScrollY = if (hasRange) y else -1
         endEvent = hasRange && y >= max
         lastItemVisible = !hasRange && count > 1 && lastItem == count - 1
         lastMotion = now()
     }
+
+    // Automatic capture may use a measured end after moving within a scroll
+    // range. A visible last item or an isolated event is not enough.
+    @Synchronized fun measuredEnd() = advanced && sawForwardScroll && endEvent
 
     @Synchronized fun contact() {
         val time = now()
@@ -48,8 +56,8 @@ internal class ScrollSignals(private val now: () -> Long = { System.nanoTime() /
 }
 
 /**
- * Samples while the finger is still moving. Only a proven forward translation
- * replaces the anchor. The uncommitted tail always belongs to that same frame,
+ * Samples while the finger is still moving. Only verified motion can change
+ * the anchor. The uncommitted tail always belongs to that same frame,
  * so a stop needs no extra screenshot of a possibly different window.
  */
 internal class ContinuousCapture(
@@ -70,6 +78,7 @@ internal class ContinuousCapture(
     private var gap = false
     private var movingTop = 0
     private var movingBottom = 0
+    private var highWater = 0
     private val analyzer = ManualFrameAnalyzer(matcher)
     private val motionMatcher = ContinuousMatcher(analyzer)
 
@@ -101,31 +110,42 @@ internal class ContinuousCapture(
     }
 
     private suspend fun collect(command: ControlledScrollCommand?, extend: Boolean): CaptureCompletion = coroutineScope {
-        var stroke: Deferred<Boolean>? = null
-        var beforeStroke = 0
-        var stationaryStrokes = 0
-        var cancellations = 0
-        var empty = 0
-        var misses = 0
+        var scroller: ContinuousScroller? = null
+        var driver: Deferred<CaptureCompletion>? = null
+        var readAhead: Deferred<FrameSample>? = null
+        var index = 0
         var samples = 0
-        fun beginStroke() {
-            empty = 0
-            beforeStroke = accepted
-            val drag = continuousDrag(checkNotNull(command))
-            stroke = async { checkNotNull(controller).executeControlledScroll(drag) }
+        var misses = 0
+        var worstInterval = 0L
+        var lastFrameMs = 0L
+        var readStartedMs = 0L
+        fun now() = System.nanoTime() / 1_000_000
+        suspend fun read(number: Int): FrameSample {
+            delay((readStartedMs + source.sampleIntervalMs - now()).coerceAtLeast(0L))
+            if (stop() != null) return FrameSample.NoNewFrame
+            // The rate-limit wait belongs to the previous sample. Timestamp
+            // the actual request so a fresh frame cannot look one interval old.
+            scroller?.requested = number
+            readStartedMs = now()
+            return source.sampleFrame()
         }
+
         try {
             while (stop() == null) {
-                val started = System.nanoTime()
-                // Only a frame requested after lift-off may vote for a motionless stroke.
-                val afterStroke = stroke?.isCompleted == true
-                when (val sample = source.sampleFrame()) {
+                index++
+                val sample = readAhead?.await() ?: read(index)
+                val started = readStartedMs
+                readAhead = null
+                if (driver?.isCompleted == true) return@coroutineScope driver.await()
+                when (sample) {
                     is FrameSample.Failed -> return@coroutineScope completion(stop() ?: sample.reason)
                     FrameSample.NoNewFrame -> {
-                        if (anchor == null && ++empty >= 16) return@coroutineScope CaptureCompletion.FRAME_UNAVAILABLE
+                        if (anchor == null && index >= 16) return@coroutineScope CaptureCompletion.FRAME_UNAVAILABLE
                     }
                     is FrameSample.Available -> {
-                        samples++
+                        val timestamp = now()
+                        if (samples++ > 0) worstInterval = maxOf(worstInterval, timestamp - lastFrameMs)
+                        lastFrameMs = timestamp
                         val frame = sample.frame
                         val prior = anchor
                         if (frame.height < 1 || (prior != null && (frame.width != prior.width || frame.height != prior.height)))
@@ -136,97 +156,63 @@ internal class ContinuousCapture(
                         }
                         val band = frame.crop(top, bottom - top)
                         if (matcher.isFrameAllBlack(band)) return@coroutineScope CaptureCompletion.SECURE_BLOCKED
+                        // One in-flight projection read overlaps disk flushes and CPU matching.
+                        // The trusted anchor, candidate and in-flight pixels are never shared.
+                        if (command == null && source.supportsReadAhead &&
+                            frame.pixels.size * 4L * 6 < Runtime.getRuntime().maxMemory()) {
+                            val nextIndex = index + 1
+                            readAhead = async { read(nextIndex) }
+                        }
                         if (prior == null) {
                             anchor = frame
                             accepted++
                             report()
+                            if (command != null && stop() == null) {
+                                val auto = ContinuousScroller(checkNotNull(controller), command,
+                                    source.contentTopInScreen, band.height, signals, stop)
+                                scroller = auto
+                                driver = async { auto.run() }
+                            }
                         } else {
                             val previous = prior.crop(top, bottom - top)
                             val motion = motionMatcher.find(previous, band)
-                            when {
-                                motion != null -> {
-                                    if (!store.hasSpace(reserve, prior.width.toLong() * prior.height * 4))
-                                        return@coroutineScope CaptureCompletion.STORAGE_FULL
-                                    join(prior, frame, motion)
-                                    signals.moved()
-                                    gap = false
-                                    misses = 0
-                                    source.recycleFrame(prior)
+                            if (motion != null) {
+                                if (!store.hasSpace(reserve, prior.width.toLong() * prior.height * 4))
+                                    return@coroutineScope CaptureCompletion.STORAGE_FULL
+                                join(prior, frame, motion)
+                                signals.moved()
+                                gap = false
+                                source.recycleFrame(prior)
+                            } else if (rewindBounce(frame, previous, band)) {
+                                gap = false
+                                source.recycleFrame(prior)
+                            } else {
+                                // Never replace a good anchor on an unproven shift.
+                                gap = !analyzer.samePosition(previous, band)
+                                if (gap && ++misses <= 3) {
+                                    MaterialLongLogStore.captureEvent("continuous unmatched",
+                                        "sample=$samples frame=${band.width}x${band.height} hint=${motionMatcher.lastShift}")
                                 }
-                                unchanged(previous, band) -> {
-                                    gap = false
-                                    misses = 0
-                                    source.recycleFrame(frame)
-                                }
-                                else -> {
-                                    // Keep the trusted frame across spring-back, reverse
-                                    // swipes and short animations. Never concatenate a gap.
-                                    gap = true
-                                    misses++
-                                    source.recycleFrame(frame)
-                                }
+                                source.recycleFrame(frame)
                             }
                         }
                     }
                 }
                 stop()?.let { return@coroutineScope completion(it) }
-                if (anchor != null && command != null) {
-                    if (afterStroke) {
-                        val success = stroke!!.await()
-                        stroke = null
-                        if (accepted > beforeStroke) {
-                            cancellations = 0
-                            stationaryStrokes = 0
-                        } else if (!success) {
-                            if (++cancellations >= 3) return@coroutineScope CaptureCompletion.SCROLL_FAILED
-                        } else if (!gap && ++stationaryStrokes >= 2) {
-                            return@coroutineScope CaptureCompletion.COMPLETED
-                        } else if (!gap) delay(450)
-                        // A finger touching the edge cancels the active drag. Even a
-                        // partially successful drag must leave time for the second tap.
-                        if (!success) delay(350)
-                    }
-                    if (stroke == null && stop() == null) {
-                        if (gap) {
-                            if (misses >= 5 || ++empty >= 12) return@coroutineScope CaptureCompletion.ALIGNMENT_FAILED
-                        } else beginStroke()
-                    }
-                } else if (!gap && signals.atBottom()) {
-                    return@coroutineScope CaptureCompletion.COMPLETED
-                }
-                fun remaining() = source.sampleIntervalMs - (System.nanoTime() - started) / 1_000_000
-                val active = stroke
-                if (active != null && accepted > beforeStroke && !gap) {
-                    // Re-engage as soon as the last drag lifts, even between two rate-limited
-                    // screenshots. An unconfirmed gesture must wait for a post-lift sample.
-                    val moved = withTimeoutOrNull(remaining()) { active.await() }
-                    if (moved == true && stop() == null) {
-                        stationaryStrokes = 0
-                        cancellations = 0
-                        beginStroke()
-                    }
-                }
-                delay(remaining().coerceAtLeast(1L))
+                scroller?.observed(index, accepted, gap, movingTop, movingBottom, started)
+                if (command == null && !gap && signals.atBottom()) return@coroutineScope CaptureCompletion.COMPLETED
             }
             completion(stop() ?: CaptureCompletion.INTERRUPTED)
         } finally {
-            stroke?.cancel()
-            MaterialLongLogStore.captureEvent("continuous", "samples=$samples accepted=$accepted pendingGap=$gap")
+            driver?.cancel()
+            readAhead?.cancel()
+            MaterialLongLogStore.captureEvent("continuous",
+                "samples=$samples accepted=$accepted misses=$misses maxIntervalMs=$worstInterval pendingGap=$gap")
         }
     }
 
     private fun completion(value: CaptureCompletion) =
         if (gap && value == CaptureCompletion.USER_STOPPED) CaptureCompletion.ALIGNMENT_FAILED else value
-
-    private fun continuousDrag(base: ControlledScrollCommand): ControlledScrollCommand {
-        val height = bottom - top
-        val span = if (movingBottom > movingTop) movingBottom - movingTop else height
-        val distance = minOf(height * .52f, span * .6f)
-        val start = if (movingBottom > movingTop) {
-            source.contentTopInScreen + movingTop + span * .85f
-        } else base.startY
-        return base.copy(startY = start, endY = start - distance, moveDurationMs = 1380L, holdDurationMs = 90L)
-    }
 
     private fun join(previous: PixelSlice, next: PixelSlice, band: MovingBandMatcher.Band) {
         // Choose a seam inside the overlap, well above scrollbars and floating
@@ -244,9 +230,27 @@ internal class ContinuousCapture(
 
     private fun report() {
         val height = checkNotNull(anchor).height
-        onProgress(CaptureProgress(accepted, store.currentHeightPx + height - pending, height))
+        val current = store.currentHeightPx + height - pending
+        highWater = maxOf(highWater, current)
+        onProgress(CaptureProgress(accepted, current, height))
     }
 
-    private fun unchanged(first: PixelSlice, second: PixelSlice): Boolean =
-        first == second || analyzer.samePosition(first, second)
+    // Android may overshoot the last pixel, then spring back a few rows in
+    // multiple steps. Move the seam inside the unwritten tail. Committed rows
+    // are never changed and the pinned footer comes from the settled frame.
+    private fun rewindBounce(
+        next: PixelSlice, previous: PixelSlice, band: PixelSlice
+    ): Boolean {
+        val back = -motionMatcher.lastShift
+        if (accepted < 2 || back < 1) return false
+        val settled = store.currentHeightPx + next.height - pending - back
+        if (settled < next.height || highWater - settled > minOf(96, band.height / 16)) return false
+        val reverse = motionMatcher.verify(band, previous, back) ?: return false
+        if (pending < top + reverse.top || pending + back > top + reverse.bottom) return false
+        pending += back
+        anchor = next
+        accepted++
+        report()
+        return true
+    }
 }

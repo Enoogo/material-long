@@ -42,9 +42,11 @@ class MediaProjectionFrameCapturer(
     private var imageReader: ImageReader? = null
     private var captureHandlerThread: HandlerThread? = null
     private var reusableBitmap: Bitmap? = null
-    private var sparePixels: IntArray? = null
-    private var wholeDisplay = true
-    override fun recycleFrame(frame: PixelSlice) { sparePixels = frame.pixels }
+    private val sparePixels = java.util.concurrent.ArrayBlockingQueue<IntArray>(2)
+    @Volatile private var wholeDisplay = true
+    override fun recycleFrame(frame: PixelSlice) { sparePixels.offer(frame.pixels) }
+    override val supportsReadAhead: Boolean get() = true
+    override val sampleIntervalMs: Long get() = 16L
     private val frameSignal = Channel<Unit>(Channel.CONFLATED)
     private val acquisitionLock = Mutex()
     @Volatile private var contentVisible = true
@@ -180,12 +182,16 @@ class MediaProjectionFrameCapturer(
             if (imageReader == null) createSession()
             applyPendingResize()
             val reader = imageReader ?: return@withLock FrameSample.Failed(failureReason)
-            var image = reader.acquireLatestImage()
-            if (image == null) {
+            // A signal and its buffer can arrive in either order. A stale signal
+            // must not turn into an extra frame interval during a fast fling.
+            frameSignal.tryReceive()
+            val image = reader.acquireLatestImage() ?: run {
                 withTimeoutOrNull(120L) { frameSignal.receive() }
-                image = reader.acquireLatestImage()
+                reader.acquireLatestImage()
             }
             image?.let { processImage(it) }?.let { FrameSample.Available(it) } ?: FrameSample.NoNewFrame
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: RuntimeException) {
             Log.w(TAG, "Raw frame unavailable", error)
             FrameSample.Failed(failureReason)
@@ -283,8 +289,7 @@ class MediaProjectionFrameCapturer(
             val usableHeight = bottom - top
 
             val width = right - left
-            val cleanPixels = sparePixels?.takeIf { it.size == width * usableHeight } ?: IntArray(width * usableHeight)
-            sparePixels = null
+            val cleanPixels = sparePixels.poll()?.takeIf { it.size == width * usableHeight } ?: IntArray(width * usableHeight)
             bmp.getPixels(cleanPixels, 0, width, left, top, width, usableHeight)
             return PixelSlice(cleanPixels, width, usableHeight)
         } catch (e: Exception) {
@@ -297,7 +302,7 @@ class MediaProjectionFrameCapturer(
 
     override fun releaseSession() {
         captureSpan = CaptureSpan.BAND
-        sparePixels = null
+        sparePixels.clear()
         try {
             virtualDisplay?.release()
         } catch (e: Exception) {

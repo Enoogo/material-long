@@ -234,7 +234,7 @@ class MaterialLongMediaProjectionService : Service() {
         val live = edge
         val motion = if (live == null) null else ScrollSignals()
         signals = motion
-        if (motion != null) MaterialLongAccessibilityService.observeManualScroll(motion)
+        if (motion != null) MaterialLongAccessibilityService.observeScroll(motion)
         val owner = sessionId
         captureJob = scope.launch(Dispatchers.IO) {
             if (live != null && !withContext(Dispatchers.Main) { live.awaitClear() }) {
@@ -336,7 +336,7 @@ class MaterialLongMediaProjectionService : Service() {
     private fun stopObservingScroll() {
         if (signals == null) return
         signals = null
-        MaterialLongAccessibilityService.observeManualScroll(null)
+        MaterialLongAccessibilityService.observeScroll(null)
     }
 
     private fun releaseProjection() {

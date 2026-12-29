@@ -17,6 +17,16 @@ public class CaptureFixtureActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (intent.hasExtra("scrollY")) scroll.post(() -> scroll.scrollTo(0, intent.getIntExtra("scrollY", 0)));
+        if (intent.hasExtra("duration")) {
+            scroll.post(() -> {
+                int end = scroll.getChildAt(0).getHeight() - scroll.getHeight();
+                android.animation.ValueAnimator drag = android.animation.ValueAnimator.ofInt(0, end);
+                drag.setDuration(intent.getIntExtra("duration", 2000));
+                drag.setInterpolator(new android.view.animation.LinearInterpolator());
+                drag.addUpdateListener(anim -> scroll.scrollTo(0, (Integer) anim.getAnimatedValue()));
+                drag.start();
+            });
+        }
     }
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -53,6 +63,10 @@ public class CaptureFixtureActivity extends Activity {
         }
         scroll = new ScrollView(this);
         scroll.addView(column);
+        if (getIntent().getBooleanExtra("trace", false)) {
+            scroll.setOnScrollChangeListener((view, x, y, oldX, oldY) ->
+                android.util.Log.i("FixtureMotion", android.os.SystemClock.uptimeMillis() + " " + y));
+        }
         if (getIntent().getBooleanExtra("chrome", false)) {
             LinearLayout root = new LinearLayout(this);
             root.setOrientation(LinearLayout.VERTICAL);

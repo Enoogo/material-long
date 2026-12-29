@@ -1,7 +1,7 @@
-<p align="center"><img src="docs/logo.svg" width="112" alt="Material Long 蓝紫色等粗 ML 图标"></p>
+<p align="center"><img src="docs/logo.svg" width="112" alt="Material Long 米白底黑色 ML 图标，长竖末端逐渐淡出"></p>
 <h1 align="center">Material Long</h1>
 <p align="center">边滚动边拼接，把网页、聊天记录和长列表保存成一张 PNG。</p>
-<p align="center"><a href="https://github.com/Enoogo/material-long/releases/download/1.4.2/MaterialLong-1.4.2.apk"><b>下载 Android 安装包 · 1.4.2</b></a>　·　<a href="https://github.com/Enoogo/material-long/releases/tag/1.4.2">版本说明与校验值</a></p>
+<p align="center"><a href="https://github.com/Enoogo/material-long/releases/download/1.4.3/MaterialLong-1.4.3.apk"><b>下载 Android 安装包 · 1.4.3</b></a>　·　<a href="https://github.com/Enoogo/material-long/releases/tag/1.4.3">版本说明与校验值</a></p>
 <p align="center">Android 10 及以上　·　中英文界面　·　离线处理　·　无需 Root 或 Shizuku</p>
 
 ## 第一次截长图
@@ -33,7 +33,7 @@
 | **连续滚动**（默认） | 系统执行连续的上滑手势，移动时同步取帧 | 按自己的节奏向上滑，无需逐屏停稳 | 双击右侧中部，或等应用确认到底 |
 | **间断滚动** | 每次上滑后等待画面稳定再拼接 | 上滑一小段，松手稍停，保留重叠正文 | 点悬浮球的 **结束**。自动滚动也会检测到底 |
 
-- **连续滚动**适合阅读页、清晰的长列表。提示隐藏后没有截图或结束按钮。匀速滑动比快速甩动更容易保留连续的画面。
+- **连续滚动**适合阅读页、清晰的长列表。提示隐藏后没有截图或结束按钮。自动模式加快了上滑速度，正常滚动时手势直接衔接。手动模式可以连续快滑，应用会在拼接时预读下一帧，并在页面触底回弹时校正末行。
 - **间断滚动**保留 1.3.1 的操作方式。打开目标页面后点悬浮球开始。出现「未接上」时，向下滑回一点，停稳后继续。动画多、加载慢的页面可以先试这个模式。
 - **手动拼图**处理已保存的多张图片，不受截图模式影响。具体操作见[从相册或文件拼图](#从相册或文件拼图)。
 
@@ -95,19 +95,19 @@
 | 遇到的情况 | 建议操作 |
 |---|---|
 | 打开目标页没有紫线 | 确认选了连续滚动并已点首页主按钮。自动模式检查无障碍服务，自己滑动检查上层显示与本次屏幕捕获。通过磁贴启动时会直接进入截图。 |
-| 到底了还没结束 | 自动滚动会再次滑动确认。手动模式下，如果页面没有报告可靠的底部位置，再向上滑一两次并等约一秒，或直接双击右侧中部。 |
+| 到底了还没结束 | 自动滚动会等待回弹结束。如果页面没有报告可靠的底部位置，应用会再滑动确认。手动模式下，如果页面没有报告可靠的底部位置，再向上滑一两次并等约一秒，或直接双击右侧中部。 |
 | 停下来阅读会结束吗 | 单纯等待不会结束手动截图。到达页面报告的底部、反复触屏却没有新内容时会触发判断。分页加载较慢时，等内容显示再继续滑。 |
 | 自动滚动只截到一屏 | 尝试框选真正能滚动的列表，避开地图、视频、浮窗和横向轮播。如果自动滑动落在固定区，改用自己滑动。 |
-| 拼接断开或有重复 | 不要快速甩动、来回拖动或切换页面。手动模式可滑回上一段再向上慢滑。高度重复的条目、动态广告、无重叠画面和不同速度的滚动区可能无法对齐。必要时切回间断滚动或用手动拼图。 |
+| 拼接断开或有重复 | 一次甩过多屏可能让相邻的画面没有重叠。自己滑动时，回到上一段内容后再继续向上滑。高度重复的条目、动态广告、无重叠画面和不同速度的滚动区可能无法对齐。必要时切回间断滚动或用手动拼图。 |
 | 页面变黑或系统停止共享 | 部分窗口禁止截图。权限被撤销、锁屏或画面尺寸变化时，应用可能提前结束。返回应用检查已保留的内容。 |
 | 相册打不开超长图 | 先在应用内预览首尾。相册与聊天应用对图片大小的限制可能不同。空间不足时先释放空间，再保存草稿。 |
-| 需要排查中断 | 打开 **齿轮 → 诊断日志**。查看最后一条 `Completion` 和附近的 `samples`、`accepted`、`pendingGap` 或 `screenshot failed`。复制前先检查日志内容。 |
+| 需要排查中断 | 打开 **齿轮 → 诊断日志**。查看最后一条 `Completion` 和附近的 `continuous` 记录。`samples` 为取到的画面数，`accepted` 为确认的帧数，`misses` 为暂时无法对齐的次数，`pendingGap` 表示结束时是否还有未接上的内容。反馈问题时附上这几行、手机型号和系统版本即可，分享前请先检查隐私。 |
 
 ## 隐私与兼容性
 
 应用清单没有申请网络权限。截图、草稿和诊断日志保存在本机。自动滚动通过 Android 无障碍服务执行手势，Android 11 及以上同时用它取图。自己滑动使用系统 [MediaProjection](https://developer.android.com/media/grow/media-projection) 获取画面。
 
-连续手动截图期间，如果本应用的无障碍服务已开启，会临时接收滚动位置和列表索引来辅助判断底部，不读取控件树。上层双击区会统计区外触摸的次数和间隔，结合画面是否前进判断到底。它不记录按键、触点坐标或手势轨迹。结束后撤销本次监听。
+连续截图期间，如果本应用的无障碍服务已开启，会临时接收滚动位置和列表索引来辅助判断底部，不读取控件树。上层双击区会统计区外触摸的次数和间隔，结合画面是否前进判断到底。它不记录按键、触点坐标或手势轨迹。结束后撤销本次监听。
 
 <details>
 <summary>英文界面与间断滚动设置</summary>
@@ -120,7 +120,7 @@
 
 ## 构建与验证
 
-版本 `1.4.2`，版本号 `34`，包名 `com.enoogo.materiallong`。基于 Lianye NavFix 0.1.24。需要 JDK 17、Android SDK Platform 35、Build Tools 35.0.0 和 Gradle 8.13。设置 `ANDROID_HOME`，或在根目录 `local.properties` 中配置 `sdk.dir`。
+版本 `1.4.3`，版本号 `35`，包名 `com.enoogo.materiallong`。基于 Lianye NavFix 0.1.24。需要 JDK 17、Android SDK Platform 35、Build Tools 35.0.0 和 Gradle 8.13。设置 `ANDROID_HOME`，或在根目录 `local.properties` 中配置 `sdk.dir`。
 
 在 Windows PowerShell 中运行下面的命令。
 
@@ -129,14 +129,26 @@
 .\gradlew.bat assembleRelease -PlocalTestSigning=true
 ```
 
-安装包输出到 `app/build/outputs/apk/release/app-release.apk`。该参数使用本机 Android 调试证书签署经过 R8 优化的 Release 构建。GitHub 的 1.4.2 安装包沿用 1.3.1、1.4.0 和 1.4.1 的调试证书，便于覆盖安装。自己构建的证书通常不同，独立发布应使用自行保管的正式证书，去掉上述签名参数，并通过环境变量或未提交的 `local.properties` 设置 `storeFile`、`storePassword`、`keyAlias`、`keyPassword`。
+安装包输出到 `app/build/outputs/apk/release/app-release.apk`。该参数使用本机 Android 调试证书签署经过 R8 优化的 Release 构建。GitHub 的 1.4.3 安装包沿用 1.4.2 的调试证书，便于覆盖安装。自己构建的证书通常不同，独立发布应使用自行保管的正式证书，去掉上述签名参数，并通过环境变量或未提交的 `local.properties` 设置 `storeFile`、`storePassword`、`keyAlias`、`keyPassword`。
 
-- [连续截图测试](app/src/test/java/com/enoogo/materiallong/engine/ContinuousCaptureTest.kt) 覆盖没有停稳帧的滚动、单像素尾段、重复段落、反向滑动、停顿、到底、失去授权和 PNG 像素核对。
+- [连续截图测试](app/src/test/java/com/enoogo/materiallong/engine/ContinuousCaptureTest.kt) 覆盖连续上滑衔接、短重叠、快速甩动、底部回弹、单像素尾段、重复段落、反向滑动、停顿、到底、失去授权和 PNG 像素核对。
+- [滚动与取帧](app/src/main/java/com/enoogo/materiallong/engine/ContinuousScroller.kt) 分开运行，正常移动时不再等每张图写完才发下一次手势。这个思路参考了 [SnipDrop 的自动滚动设计](https://github.com/Enoogo/SnipDrop/blob/ca65da99fa8541fe4b929867ce43a2943c0dbce5/docs/adr/0069-automatic-longshot-scroll.md)。Material Long 在 Android 上用无障碍手势滑动，间断滚动仍会等画面停稳。
 - [截图入口测试](app/src/androidTest/java/com/enoogo/materiallong/ui/main/CaptureEntryTest.kt) 验证齿轮、下拉选项和添加磁贴。[离线测试页](app/src/androidTest/java/com/enoogo/materiallong/test/CaptureFixtureActivity.java) 提供中文练习页和 28 段带编号的列表。
 - [长图测试](app/src/test/java/com/enoogo/materiallong/engine/LongCaptureTest.kt) 检查超长图的分片、恢复与导出。[手动拼图测试](app/src/test/java/com/enoogo/materiallong/engine/ManualPuzzleStitcherTest.kt) 检查图片顺序、重叠、固定栏、遮挡和重复图片。
 
+### 1.4.3 连续滚动实测
+
+Android 15 模拟器，824 × 1830 屏幕，使用带固定页头和页尾的 28 段离线列表。滚动距离为 12,610 像素。耗时从首次到最后一次滚动位置变化计算，不含授权、等待回弹和导出。不同设备、应用和加载速度会影响结果。
+
+| 版本 | 自动滚动耗时 | 相邻位置更新间隔达到 80 毫秒的次数 | PNG 尺寸 |
+|---|---:|---:|---:|
+| 1.4.2 | 22.6 秒 | 14 | 824 × 14,344 |
+| 1.4.3 | 11.6 秒 | 0 | 824 × 14,344 |
+
+手动快滑测试使用同一列表，分别模拟三次快速上划和一次持续 950 毫秒的匀速滚动。检查导出图片时，核对 28 个编号的位置，再排除系统栏和右侧滚动条，比较正文像素。
+
 ## 开源许可
 
-保留原项目的 [MIT 许可与版权声明](LICENSE)。[应用图标](docs/logo.svg)将 Material Long 的 M 和 L 共用一笔，顺时针旋转 90°。压扁的 M 像屏幕上一行行文字，L 的末笔向下延伸，表示长截图。M 的两条斜线直接相接，三处折返均为锐角。蓝紫色线条全程等粗，外沿保留圆形笔尖自然扫出的弧度。桌面图标、启动画面与快捷设置磁贴使用同一轮廓。
+保留原项目的 [MIT 许可与版权声明](LICENSE)。[应用图标](docs/logo.svg)将 Material Long 的 M 和 L 共用一笔，顺时针旋转 90°。压扁的 M 像屏幕上一行行文字，L 的末笔向下延伸，表示长截图。M 的两条斜线直接相接，三处折返均为锐角。米白底上的黑色线条全程等粗，外沿保留圆形笔尖自然扫出的弧度。M 的高度为 1.4.2 的一半，L 的末端逐渐淡出。桌面图标、启动画面与快捷设置磁贴使用同一轮廓。
 
 设置等操作图标使用 Google [Material Symbols Rounded](https://developers.google.com/fonts/docs/material_symbols)，以 VectorDrawable 随应用提供，遵循 [Apache License 2.0](app/src/main/assets/Material-Symbols-LICENSE.txt)。

@@ -88,6 +88,46 @@ class ContinuousCaptureTest {
         assertNull(matcher.find(list(0), list(997)))
     }
 
+    @Test fun fastFlingAndMultiFrameBottomBounceExportTheSettledPixels() = runTest {
+        // The last 12 px arrive as three small reverse offsets at the bottom.
+        val offsets = listOf(0, 249, 496, 720, 810, 822, 819, 815, 810)
+        var time = 0L
+        var index = 0
+        val signals = ScrollSignals { time }
+        val source = object : FrameCapturer {
+            override val supportsReadAhead = true
+            override val sampleIntervalMs = 16L
+            override suspend fun captureFrame() = error("use stream")
+            override suspend fun sampleFrame(): FrameSample {
+                time += 100
+                if (index >= offsets.size) {
+                    check(time < 4_000) { "Bottom not recognized" }
+                    return FrameSample.NoNewFrame
+                }
+                val offset = offsets[index++]
+                signals.scroll(offset, 810, -1, -1)
+                return FrameSample.Available(frame(offset))
+            }
+        }
+        val engine = MaterialLongEngine(OverlapMatcher(), null, TileStore(folder.root, 128, true), source)
+        val tiles = engine.startContinuousWeaving(signals)
+        assertEquals(CaptureCompletion.COMPLETED, engine.completionReason)
+        verify(tiles, 810)
+    }
+
+    @Test fun movingEdgeDoesNotEraseTheVoteForAShortOverlap() {
+        val matcher = ContinuousMatcher(ManualFrameAnalyzer(OverlapMatcher()))
+        fun edge(offset: Int): PixelSlice = frame(offset).also {
+            for (y in header until height - footer) {
+                // x=6 is part of the old row key, but outside the document.
+                it.pixels[y * width + 6] = -0x1000000 or (offset * 1077 + y)
+            }
+        }
+        assertEquals(250, matcher.find(edge(0), edge(250))?.delta)
+        assertNull(matcher.find(edge(250), edge(0)))
+        assertNull(matcher.find(edge(0), edge(400)))
+    }
+
     @Test fun framesAreStitchedDuringAutomaticGesturesAndTwoEmptyStrokesConfirmTheEnd() = runTest {
         var offset = 0
         var dragging = false
@@ -119,6 +159,41 @@ class ContinuousCaptureTest {
         verify(tiles, 681)
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun nextDragDoesNotWaitForTheNextScreenReadOrHold() = runTest {
+        var offset = 0
+        val starts = mutableListOf<Long>()
+        val dispatcher = object : GestureDispatcher {
+            override fun sendGesture(command: ControlledScrollCommand, callback: (Boolean) -> Unit): Boolean {
+                assertEquals(0L, command.holdDurationMs)
+                assertTrue(command.moveDurationMs < 1380L)
+                starts.add(testScheduler.currentTime)
+                launch {
+                    repeat(9) {
+                        delay(100)
+                        offset = minOf(450, offset + 25)
+                    }
+                    callback(true)
+                }
+                return true
+            }
+            override fun sendCancelGesture() = true
+        }
+        val source = object : FrameCapturer {
+            override val sampleIntervalMs = 370L
+            override suspend fun captureFrame(): PixelSlice {
+                val captured = frame(offset)
+                delay(58)
+                return captured
+            }
+        }
+        val engine = MaterialLongEngine(OverlapMatcher(), AntiFlingController(dispatcher), TileStore(folder.root), source)
+        val tiles = engine.startContinuousWeaving(ScrollSignals(), ControlledScrollCommand(56f, 330f, 56f, 150f))
+        assertEquals(900L, starts[1] - starts[0])
+        assertEquals(CaptureCompletion.COMPLETED, engine.completionReason)
+        verify(tiles, 450)
+    }
+
     @Test fun manualBottomNeedsEvidenceAndSettlingAndResetsOnMovement() {
         var now = 0L
         val events = ScrollSignals { now }
@@ -141,6 +216,37 @@ class ContinuousCaptureTest {
         events.scroll(600, 600, -1, -1)
         now += 1100
         assertTrue(events.atBottom())
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun automaticCaptureWaitsForTheLastFrameWithoutDraggingAgainstAReportedEnd() = runTest {
+        val signals = ScrollSignals { testScheduler.currentTime }
+        var offset = 0
+        var gestures = 0
+        val dispatcher = object : GestureDispatcher {
+            override fun sendGesture(command: ControlledScrollCommand, callback: (Boolean) -> Unit): Boolean {
+                gestures++
+                launch {
+                    for (position in listOf(41, 81, 120)) {
+                        delay(190)
+                        offset = position
+                        signals.scroll(position, 120, -1, -1)
+                    }
+                    callback(true)
+                }
+                return true
+            }
+            override fun sendCancelGesture() = true
+        }
+        val source = object : FrameCapturer {
+            override val sampleIntervalMs = 370L
+            override suspend fun captureFrame() = frame(offset)
+        }
+        val engine = MaterialLongEngine(OverlapMatcher(), AntiFlingController(dispatcher), TileStore(folder.root), source)
+        val tiles = engine.startContinuousWeaving(signals, ControlledScrollCommand(56f, 330f, 56f, 150f))
+        assertEquals(1, gestures)
+        assertEquals(CaptureCompletion.COMPLETED, engine.completionReason)
+        verify(tiles, 120)
     }
 
     @Test fun partiallyVisibleLastItemIsNotEnoughToEndAReadingPause() {

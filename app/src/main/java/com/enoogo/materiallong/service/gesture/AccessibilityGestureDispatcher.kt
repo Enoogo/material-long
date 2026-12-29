@@ -20,7 +20,7 @@ class AccessibilityGestureDispatcher(
             lineTo(command.endX, command.endY)
         }
         val moveStroke = GestureDescription.StrokeDescription(
-            movePath, 0L, command.moveDurationMs, true
+            movePath, 0L, command.moveDurationMs, command.holdDurationMs > 0L
         )
         val moveGesture = GestureDescription.Builder()
             .addStroke(moveStroke)
@@ -30,6 +30,11 @@ class AccessibilityGestureDispatcher(
             moveGesture,
             object : AccessibilityService.GestureResultCallback() {
                 override fun onCompleted(gestureDescription: GestureDescription?) {
+                    if (command.holdDurationMs == 0L) {
+                        // Let momentum bridge the lift and next touch in continuous mode.
+                        callback(true)
+                        return
+                    }
                     Log.d(TAG, "Phase 1 (Move) completed. Dispatching Phase 2 (Hold): duration=${command.holdDurationMs}ms")
                     com.enoogo.materiallong.platform.MaterialLongLogStore.log("D", TAG, "Phase 1 (Move) completed")
                     // Phase 2: Hold at end position with +0.5f subpixel micro-displacement to avoid zero-length Path validation errors on OEM ROMs

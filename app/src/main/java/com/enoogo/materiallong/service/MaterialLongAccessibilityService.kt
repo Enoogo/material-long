@@ -31,7 +31,7 @@ class MaterialLongAccessibilityService : AccessibilityService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var overlayManager: FloatingOverlayManager? = null
     private var edge: ContinuousOverlay? = null
-    private var manualSignals: ScrollSignals? = null
+    private var scrollSignals: ScrollSignals? = null
     private var controlsRequested = false
     @Volatile private var finishBeforeFirstFrame = false
     private val continuous get() = repository.scrollMode.value == ScrollMode.CONTINUOUS
@@ -95,8 +95,17 @@ class MaterialLongAccessibilityService : AccessibilityService() {
                             }
                             repository.updateProgress(it.frameCount, it.stitchedHeightPx, it.viewportHeightPx)
                         }
-                        val tiles = if (live) engine.startContinuousWeaving(ScrollSignals(), command, progress)
-                            else engine.startWeaving(scrollCommand = command, onProgress = progress)
+                        val tiles = if (live) {
+                            val signals = ScrollSignals()
+                            withContext(Dispatchers.Main) { observeScroll(signals) }
+                            try {
+                                engine.startContinuousWeaving(signals, command, progress)
+                            } finally {
+                                withContext(NonCancellable + Dispatchers.Main) {
+                                    if (scrollSignals === signals) observeScroll(null)
+                                }
+                            }
+                        } else engine.startWeaving(scrollCommand = command, onProgress = progress)
                         if (engine.state.value == MaterialLongState.COMPLETED) repository.finishWeaving(tiles, engine.completionReason)
                         else repository.failWeaving(engine.failureMessage ?: "capture_interrupted", tiles, engine.completionReason)
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -190,7 +199,7 @@ class MaterialLongAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
-            manualSignals?.scroll(event.scrollY, event.maxScrollY, event.toIndex, event.itemCount)
+            scrollSignals?.scroll(event.scrollY, event.maxScrollY, event.toIndex, event.itemCount)
         }
     }
 
@@ -209,7 +218,7 @@ class MaterialLongAccessibilityService : AccessibilityService() {
         captureJob?.cancel()
         repository.updateServiceConnected(false)
         edge?.hide()
-        manualSignals = null
+        scrollSignals = null
         overlayManager?.hide()
         regionOverlay?.hide()
         regionOverlay = null
@@ -233,9 +242,9 @@ class MaterialLongAccessibilityService : AccessibilityService() {
         private var instance: WeakReference<MaterialLongAccessibilityService>? = null
         private var previewVisible = false
         fun isConnected() = instance?.get()?.serviceBound == true
-        internal fun observeManualScroll(signals: ScrollSignals?) {
+        internal fun observeScroll(signals: ScrollSignals?) {
             val service = instance?.get() ?: return
-            service.manualSignals = signals
+            service.scrollSignals = signals
             // Subscribe only during an explicit session. No node or event text is accessed.
             runCatching {
                 val info = service.serviceInfo ?: return

@@ -1,16 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="256" height="256">
   <title>Material Long · ML</title>
   <defs>
-    <linearGradient id="bg" x1="23" y1="0" x2="69" y2="95" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FAFAFF"/>
-      <stop offset="1" stop-color="#ECF0FF"/>
-    </linearGradient>
-    <linearGradient id="blue" x1="37" y1="18" x2="64" y2="85" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#4386FF"/>
-      <stop offset="0.5" stop-color="#4359F5"/>
-      <stop offset="1" stop-color="#5636E7"/>
+    <linearGradient id="ink" x1="33" y1="58" x2="33" y2="90" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#000000"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
     </linearGradient>
   </defs>
-  <circle cx="50" cy="50" r="50" fill="url(#bg)"/>
-  <path d="M33 22 L72.4 22 L39.7 33 L72.4 44 L33 44 L33 89" fill="none" stroke="url(#blue)" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="50" cy="50" r="50" fill="#F8F5ED"/>
+  <path d="M33 22 L72.4 22 L39.7 27.5 L72.4 33 L33 33 L33 89" fill="none" stroke="url(#ink)" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

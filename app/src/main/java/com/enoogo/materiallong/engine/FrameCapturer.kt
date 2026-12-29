@@ -14,6 +14,8 @@ interface FrameCapturer {
     val contentTopInScreen: Int get() = 0
     val contentBottomInScreen: Int get() = Int.MAX_VALUE
     val sampleIntervalMs: Long get() = 48L
+    /** Allow a single read ahead while the previous image is matched and persisted. */
+    val supportsReadAhead: Boolean get() = false
 
     /** True when the user enabled full-height stitching. */
     val fullHeightMode: Boolean get() = false
