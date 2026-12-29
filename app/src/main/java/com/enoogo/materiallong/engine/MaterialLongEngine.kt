@@ -379,7 +379,7 @@ class MaterialLongEngine(
             _state.value = MaterialLongState.CAPTURING
 
             val fullHeight = frameCapturer.fullHeightMode
-            if (fullHeight) {
+            if (fullHeight && frameCapturer.contentTopInScreen > 0) {
                 runCatching {
                     frameCapturer.setCaptureSpan(CaptureSpan.TOP_ONLY)
                     frameCapturer.captureFrame()?.takeIf { it.height > 0 }?.let { tileStore.appendStrip(it) }

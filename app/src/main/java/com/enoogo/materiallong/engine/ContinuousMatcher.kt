@@ -15,6 +15,7 @@ internal class ContinuousMatcher(private val analyzer: ManualFrameAnalyzer) {
     private var rows = IntArray(0)
     var lastShift: Int = 0
         private set
+    private val interior = InteriorOverlap(analyzer)
 
     fun find(a: PixelSlice, b: PixelSlice): MovingBandMatcher.Band? {
         val h = a.height
@@ -24,8 +25,8 @@ internal class ContinuousMatcher(private val analyzer: ManualFrameAnalyzer) {
         // animating edge can change every row, so also try independent lanes.
         val hint = signedShift(a, b, 1) ?: signedShift(a, b, 4)
         lastShift = hint ?: 0
-        if (hint != null && hint < 1) return null
-        return verify(a, b, hint)
+        if (hint == null || hint > 0) verify(a, b, hint)?.let { return it }
+        return interior.find(a, b)?.also { lastShift = it.delta }
     }
 
     fun verify(a: PixelSlice, b: PixelSlice, hint: Int?): MovingBandMatcher.Band? {

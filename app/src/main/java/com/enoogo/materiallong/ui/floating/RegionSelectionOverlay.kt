@@ -432,7 +432,7 @@ class RegionSelectionOverlay(
             setPadding(0, dp(6), 0, 0)
         }
         fullHeightRow.addView(TextView(context).apply {
-            text = localized("保留完整页首页尾", "Full height")
+            text = localized("首末屏补全", "Include top and bottom")
             textSize = 12f
             setTextColor(ink)
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))

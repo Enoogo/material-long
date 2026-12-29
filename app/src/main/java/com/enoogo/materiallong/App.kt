@@ -4,6 +4,7 @@ import android.app.Application
 import com.enoogo.materiallong.di.AppComponent
 import com.enoogo.materiallong.domain.model.CaptureMode
 import com.enoogo.materiallong.domain.model.ScrollMode
+import com.enoogo.materiallong.platform.CaptureRegionStore
 
 import android.content.ComponentName
 import android.content.pm.PackageManager
@@ -29,6 +30,13 @@ class App : Application() {
         // A tile or a restored accessibility service can start before MainActivity.
         val activity = ComponentName(this, com.enoogo.materiallong.ui.main.MainActivity::class.java)
         val prefs = getSharedPreferences(activity.shortClassName.removePrefix("."), MODE_PRIVATE)
+        // Apply the new defaults once, including to installs where saving the
+        // old region editor also saved its unchecked full-height switch.
+        if (!prefs.getBoolean("capture_defaults_150", false)) {
+            CaptureRegionStore.setFullHeightMode(this, true)
+            prefs.edit().putString("scroll_mode", ScrollMode.CONTINUOUS.name)
+                .putBoolean("capture_defaults_150", true).apply()
+        }
         val repository = appComponent.materialLongRepository
         CaptureMode.entries.find { it.name == prefs.getString("capture_mode", null) }?.let(repository::setCaptureMode)
         ScrollMode.entries.find { it.name == prefs.getString("scroll_mode", null) }?.let(repository::setScrollMode)

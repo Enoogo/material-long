@@ -23,6 +23,7 @@ class ManualDeviceFrameTest {
         assertEquals(ManualFrameAnalyzer.Motion.Unmatched,
             analyzer.analyze(first, second))
         assertNull(ImportedImageMatcher.find(first, second))
+        assertNull(ContinuousMatcher(analyzer).find(first, second))
     }
 
     @Test fun animatedRepeatedParagraphsWithLargeChromeKeepTheirActualDirection() {

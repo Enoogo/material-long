@@ -22,23 +22,43 @@ internal class ContinuousScroller(
 ) {
     private data class Observation(
         val index: Int, val accepted: Int, val gap: Boolean,
-        val top: Int, val bottom: Int, val timeMs: Long
+        val top: Int, val bottom: Int, val timeMs: Long, val cautious: Boolean
     )
 
-    private val latest = MutableStateFlow(Observation(0, 1, false, 0, 0, now()))
+    private val latest = MutableStateFlow(Observation(0, 1, false, 0, 0, now(), false))
+    private var safeFramesNeeded = 0
+    private var filteredSpan = 0f
     @Volatile var requested = 0
 
-    fun observed(index: Int, count: Int, gap: Boolean, top: Int, bottom: Int, started: Long) {
-        latest.value = Observation(index, count, gap, top, bottom, started)
+    fun observed(index: Int, count: Int, gap: Boolean, top: Int, bottom: Int, started: Long, delta: Int) {
+        val prev = latest.value
+        val span = bottom - top
+        // Slow down before losing overlap when a frame is late, a toolbar is
+        // moving, or the target accelerates a swipe. Recover after good frames.
+        if (gap || (prev.index > 0 && started - prev.timeMs > 510L) ||
+            (span > 0 && delta > span * .5f)) {
+            safeFramesNeeded = 4
+        } else if (count > prev.accepted && safeFramesNeeded > 0) safeFramesNeeded--
+        latest.value = Observation(index, count, gap, top, bottom, started, safeFramesNeeded > 0)
     }
 
     private fun now() = System.nanoTime() / 1_000_000
-    private fun drag(obs: Observation): ControlledScrollCommand {
+    private fun drag(obs: Observation, retry: Boolean): ControlledScrollCommand {
         val known = obs.bottom > obs.top
-        val span = if (known) obs.bottom - obs.top else height
-        val distance = if (known) span * .71f else height * .57f
-        val start = if (known) screenTop + obs.top + span * .86f else base.startY
-        return base.copy(startY = start, endY = start - distance, moveDurationMs = 900L, holdDurationMs = 0L)
+        // The first swipe must leave room for both bars to collapse. Once the
+        // list is located, suppress speed changes caused by trailing blank rows.
+        if (!known) {
+            // One alternative touch-down above a large fixed bottom panel.
+            val start = if (retry) screenTop + height * .62f else base.startY
+            return base.copy(startY = start, endY = start - height * .46f,
+                moveDurationMs = 820L, holdDurationMs = 0L)
+        }
+        val span = (obs.bottom - obs.top).toFloat()
+        filteredSpan = if (filteredSpan == 0f) span else .75f * filteredSpan + .25f * span
+        val start = screenTop + obs.top + span * .87f
+        val distance = minOf(span * .77f, filteredSpan * if (obs.cautious) .58f else .74f)
+        return base.copy(startY = start, endY = start - distance,
+            moveDurationMs = if (obs.cautious) 880L else 740L, holdDurationMs = 0L)
     }
 
     suspend fun run(): CaptureCompletion {
@@ -46,7 +66,7 @@ internal class ContinuousScroller(
         var cancelled = 0
         while (stop() == null) {
             val before = latest.value
-            val completed = controller.executeControlledScroll(drag(before))
+            val completed = controller.executeControlledScroll(drag(before, still > 0))
             stop()?.let { return it }
             val lift = requested
             var after = latest.value

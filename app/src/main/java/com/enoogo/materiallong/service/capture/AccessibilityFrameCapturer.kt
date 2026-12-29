@@ -38,7 +38,7 @@ class AccessibilityFrameCapturer(
     override val sampleIntervalMs: Long get() = 370L
 
     override val fullHeightMode: Boolean
-        get() = CaptureRegionStore.isFullHeightMode(service)
+        get() = CaptureRegionStore.needsExtension(service)
 
     @Volatile
     private var captureSpan = CaptureSpan.BAND
@@ -127,7 +127,7 @@ class AccessibilityFrameCapturer(
             }
             val bottom = when (span) {
                 CaptureSpan.TOP_ONLY -> bandTop
-                CaptureSpan.BOTTOM_ONLY, CaptureSpan.FULL -> fullHeight
+                CaptureSpan.BOTTOM_ONLY, CaptureSpan.FULL -> CaptureRegionStore.extendedBottom(service, region, fullHeight)
                 CaptureSpan.BAND, CaptureSpan.FIRST -> bandBottom
             }
             val h = bottom - top

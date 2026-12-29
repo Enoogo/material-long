@@ -61,7 +61,18 @@ object CaptureRegionStore {
     }
 
     fun isFullHeightMode(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_FULL_HEIGHT, false)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_FULL_HEIGHT, true)
+
+    // Keeping the ends must not add the system navigation bar to a default
+    // capture. Preserve an explicitly selected lower edge below the default.
+    fun needsExtension(context: Context): Boolean {
+        if (!isFullHeightMode(context)) return false
+        val region = load(context)
+        return region.top > 0 || region.bottom < defaultFrame(context).bottom
+    }
+
+    fun extendedBottom(context: Context, region: Rect?, height: Int): Int =
+        if (region == null) height else maxOf(region.bottom, defaultFrame(context).bottom).coerceAtMost(height)
 
     fun setFullHeightMode(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -69,7 +80,8 @@ object CaptureRegionStore {
     }
 
     fun reset(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove(KEY_SET).remove(KEY_LEFT).remove(KEY_TOP).remove(KEY_RIGHT).remove(KEY_BOTTOM).apply()
     }
 
     /** Keeps the rectangle on screen and at least [MIN_SIZE_PX] wide/tall. */

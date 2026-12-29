@@ -61,7 +61,7 @@ class MediaProjectionFrameCapturer(
         get() = if (wholeDisplay) CaptureRegionStore.load(context).bottom else Int.MAX_VALUE
 
     override val fullHeightMode: Boolean
-        get() = CaptureRegionStore.isFullHeightMode(context)
+        get() = CaptureRegionStore.needsExtension(context)
 
     @Volatile
     private var captureSpan = CaptureSpan.BAND
@@ -283,7 +283,7 @@ class MediaProjectionFrameCapturer(
             }
             val bottom = when (captureSpan) {
                 CaptureSpan.TOP_ONLY -> bandTop
-                CaptureSpan.BOTTOM_ONLY, CaptureSpan.FULL -> imgHeight
+                CaptureSpan.BOTTOM_ONLY, CaptureSpan.FULL -> CaptureRegionStore.extendedBottom(context, region, imgHeight)
                 CaptureSpan.BAND, CaptureSpan.FIRST -> bandBottom
             }
             val usableHeight = bottom - top

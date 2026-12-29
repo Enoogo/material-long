@@ -78,6 +78,7 @@ internal class ContinuousCapture(
     private var gap = false
     private var movingTop = 0
     private var movingBottom = 0
+    private var lastDelta = 0
     private var highWater = 0
     private val analyzer = ManualFrameAnalyzer(matcher)
     private val motionMatcher = ContinuousMatcher(analyzer)
@@ -186,6 +187,18 @@ internal class ContinuousCapture(
                             } else if (rewindBounce(frame, previous, band)) {
                                 gap = false
                                 source.recycleFrame(prior)
+                            } else if (motionMatcher.lastShift == 0 &&
+                                sameDocumentAtSeam(previous, band)) {
+                                // A first gesture can be consumed by collapsing chrome.
+                                // Keep the original header until the document actually moves.
+                                // At the end, refresh only the tail of the settled document.
+                                gap = false
+                                if (accepted == 1) {
+                                    source.recycleFrame(frame)
+                                } else {
+                                    anchor = frame
+                                    source.recycleFrame(prior)
+                                }
                             } else {
                                 // Never replace a good anchor on an unproven shift.
                                 gap = !analyzer.samePosition(previous, band)
@@ -199,7 +212,7 @@ internal class ContinuousCapture(
                     }
                 }
                 stop()?.let { return@coroutineScope completion(it) }
-                scroller?.observed(index, accepted, gap, movingTop, movingBottom, started)
+                scroller?.observed(index, accepted, gap, movingTop, movingBottom, started, lastDelta)
                 if (command == null && !gap && signals.atBottom()) return@coroutineScope CaptureCompletion.COMPLETED
             }
             completion(stop() ?: CaptureCompletion.INTERRUPTED)
@@ -223,6 +236,7 @@ internal class ContinuousCapture(
         pending = cut - band.delta
         movingTop = band.top
         movingBottom = band.bottom
+        lastDelta = band.delta
         anchor = next
         accepted++
         report()
@@ -233,6 +247,28 @@ internal class ContinuousCapture(
         val current = store.currentHeightPx + height - pending
         highWater = maxOf(highWater, current)
         onProgress(CaptureProgress(accepted, current, height))
+    }
+
+    private fun sameDocumentAtSeam(previous: PixelSlice, next: PixelSlice): Boolean {
+        val limit = if (accepted == 1) previous.height else movingBottom
+        val seam = if (accepted == 1) limit / 2 else pending - top
+        if (seam !in movingTop until limit) return false
+        val span = limit - movingTop
+        val start = maxOf(movingTop, minOf(seam - 8, movingTop + span / 3))
+        val end = minOf(limit, maxOf(seam + 8, movingTop + span * 2 / 3))
+        val margin = next.width / 16
+        val step = maxOf(1, next.width / 48)
+        var distinct = 0
+        for (y in start until end) {
+            var changed = false
+            for (x in margin until next.width - margin step step) {
+                val p = next.getPixel(x, y)
+                if (previous.getPixel(x, y) != p) return false
+                if (y > start && next.getPixel(x, y - 1) != p) changed = true
+            }
+            if (changed) distinct++
+        }
+        return distinct >= 8
     }
 
     // Android may overshoot the last pixel, then spring back a few rows in

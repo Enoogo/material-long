@@ -1,14 +1,19 @@
 package com.enoogo.materiallong.ui.main.components
 
 import android.os.Build
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.enoogo.materiallong.R
 import com.enoogo.materiallong.domain.model.ScrollMode
+import com.enoogo.materiallong.platform.CaptureRegionStore
 import com.enoogo.materiallong.ui.common.uiText
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -57,6 +62,25 @@ internal fun CaptureSettings(
             },
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        val context = LocalContext.current
+        var extend by remember(context) { mutableStateOf(CaptureRegionStore.isFullHeightMode(context)) }
+        val editable = onSelect != null && !busy
+        Row(
+            modifier = Modifier.fillMaxWidth().toggleable(value = extend, enabled = editable, role = Role.Switch) {
+                extend = it
+                CaptureRegionStore.setFullHeightMode(context, it)
+            }.padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(uiText("首末屏补全", "Include top and bottom"), style = MaterialTheme.typography.titleMedium)
+                Text(uiText("补回选区上方的首屏内容和下方的末屏内容。左右边界不变。",
+                    "Keep the first screen above the selection and the last screen below it. Side crops stay in place."),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = extend, onCheckedChange = null, enabled = editable)
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             FilledTonalButton(onClick = onAddTile, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Icon(painterResource(R.drawable.ic_quick_settings), null, Modifier.size(20.dp))

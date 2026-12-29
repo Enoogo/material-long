@@ -80,7 +80,31 @@ public class CaptureFixtureActivity extends Activity {
             footer.setText("Fixed footer · retained once"); footer.setTextSize(18);
             footer.setBackgroundColor(Color.rgb(223, 233, 227));
             root.addView(footer, new LinearLayout.LayoutParams(-1, (int)(64 * density)));
-            if (getIntent().getBooleanExtra("hideFooter", false)) {
+            if (getIntent().getBooleanExtra("collapseChrome", false)) {
+                // Model a browser that changes the viewport during the first drag.
+                // Independent of the scroll offset, both bars shrink in the same frame.
+                footer.getLayoutParams().height = dp(150);
+                footer.setBackgroundColor(Color.rgb(238, 85, 120));
+                footer.setText("Transient toolbar");
+                header.setText("First title\n\nExpanded header");
+                scroll.getViewTreeObserver().addOnScrollChangedListener(new android.view.ViewTreeObserver.OnScrollChangedListener() {
+                    boolean running;
+                    @Override public void onScrollChanged() {
+                        if (running || scroll.getScrollY() <= 0) return;
+                        running = true;
+                        android.animation.ValueAnimator animation = android.animation.ValueAnimator.ofFloat(0f, 1f);
+                        animation.setDuration(480);
+                        animation.addUpdateListener(anim -> {
+                            float t = (float) anim.getAnimatedValue();
+                            header.getLayoutParams().height = dp(150) - Math.round(dp(102) * t);
+                            footer.getLayoutParams().height = dp(150) - Math.round(dp(150) * t);
+                            header.setBackgroundColor(Color.rgb(223 - (int)(t * 160), 233, 227));
+                            root.requestLayout();
+                        });
+                        animation.start();
+                    }
+                });
+            } else if (getIntent().getBooleanExtra("hideFooter", false)) {
                 // Keep both bars fully visible on edge-to-edge Android 15 windows.
                 root.setFitsSystemWindows(true);
                 footer.setText("First frame only");

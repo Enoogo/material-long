@@ -189,6 +189,7 @@ class ContinuousCaptureTest {
         }
         val engine = MaterialLongEngine(OverlapMatcher(), AntiFlingController(dispatcher), TileStore(folder.root), source)
         val tiles = engine.startContinuousWeaving(ScrollSignals(), ControlledScrollCommand(56f, 330f, 56f, 150f))
+        // The simulated driver takes 9 × 100 ms, independent of its command.
         assertEquals(900L, starts[1] - starts[0])
         assertEquals(CaptureCompletion.COMPLETED, engine.completionReason)
         verify(tiles, 450)

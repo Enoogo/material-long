@@ -5,10 +5,15 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import com.enoogo.materiallong.domain.model.ScrollMode
+import com.enoogo.materiallong.platform.CaptureRegionStore
 import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -28,6 +33,38 @@ import com.enoogo.materiallong.ui.main.components.AboutBottomSheet
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 class CaptureEntryTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun includeEndsUsesTheRegionEditorSettingAndRespectsBusyState() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val saved = CaptureRegionStore.isFullHeightMode(context)
+        val busy = mutableStateOf(false)
+        val open = mutableStateOf(true)
+        try {
+            CaptureRegionStore.setFullHeightMode(context, true)
+            compose.setContent {
+                MaterialLongTheme {
+                    if (open.value) AboutBottomSheet(onDismissRequest = {}, onOpenAppDetailsSettings = {},
+                        onOpenBatteryOptimization = {}, onCopyAdbCommand = {}, isBusy = busy.value,
+                        onSelectScrollMode = {})
+                }
+            }
+            val toggle = compose.onNodeWithText(localized("首末屏补全", "Include top and bottom"))
+            toggle.performScrollTo().assertIsOn().performClick()
+            compose.runOnIdle {
+                assertEquals(false, CaptureRegionStore.isFullHeightMode(context))
+                open.value = false
+            }
+            compose.runOnIdle { open.value = true }
+            toggle.performScrollTo().assertIsOff().performClick()
+            compose.runOnIdle {
+                assertEquals(true, CaptureRegionStore.isFullHeightMode(context))
+                busy.value = true
+            }
+            toggle.assertIsNotEnabled()
+        } finally {
+            CaptureRegionStore.setFullHeightMode(context, saved)
+        }
+    }
 
     @Test fun settingsOwnsTileHelpAndScrollStyle() {
         val selection = mutableStateOf(ScrollMode.CONTINUOUS)
