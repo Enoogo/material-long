@@ -4,7 +4,7 @@
     android:viewportWidth="100" android:viewportHeight="100">
     <group android:scaleX="0.67" android:scaleY="0.67"
         android:translateX="16.5" android:translateY="16.5">
-        <path android:pathData="M33 22 L72.4 22 L39.7 27.5 L72.4 33 L33 33 L33 89"
+        <path android:pathData="M33 22 L72.4 22 L33 27.5 L72.4 33 L33 33 L33 89"
             android:strokeWidth="2.25" android:strokeLineCap="round" android:strokeLineJoin="round">
             <aapt:attr name="android:strokeColor">
                 <gradient android:type="linear" android:startX="33" android:startY="58"

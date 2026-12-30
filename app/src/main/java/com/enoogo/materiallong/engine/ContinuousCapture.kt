@@ -71,9 +71,12 @@ internal class ContinuousCapture(
     private val onProgress: (CaptureProgress) -> Unit
 ) {
     private var anchor: PixelSlice? = null
+    private var previousAnchor: PixelSlice? = null
     private var pending = 0
-    private var top = 0
-    private var bottom = 0
+    private var header: PixelSlice? = null
+    private var footer: PixelSlice? = null
+    private var viewportHeight = 0
+    private var bandHeight = 0
     private var accepted = 0
     private var gap = false
     private var movingTop = 0
@@ -91,7 +94,7 @@ internal class ContinuousCapture(
             source.prepareSession()
             store.clear()
             val extend = source.fullHeightMode
-            source.setCaptureSpan(if (extend) CaptureSpan.FULL else CaptureSpan.BAND)
+            source.setCaptureSpan(if (extend) CaptureSpan.FIRST else CaptureSpan.BAND)
             reason = collect(command, extend)
         } catch (error: Exception) {
             reason = when (error) {
@@ -102,7 +105,9 @@ internal class ContinuousCapture(
             if (error is IOException) return store.salvageTiles()
         }
         return try {
+            header?.let(store::appendStrip)
             anchor?.let { store.appendStrip(it.crop(pending, it.height - pending)) }
+            footer?.let(store::appendStrip)
             store.finalizeTiles()
         } catch (_: IOException) {
             reason = CaptureCompletion.STORAGE_FULL
@@ -136,6 +141,7 @@ internal class ContinuousCapture(
                 index++
                 val sample = readAhead?.await() ?: read(index)
                 val started = readStartedMs
+                var edgeChange = false
                 readAhead = null
                 if (driver?.isCompleted == true) return@coroutineScope driver.await()
                 when (sample) {
@@ -149,14 +155,32 @@ internal class ContinuousCapture(
                         lastFrameMs = timestamp
                         val frame = sample.frame
                         val prior = anchor
-                        if (frame.height < 1 || (prior != null && (frame.width != prior.width || frame.height != prior.height)))
+                        if (frame.height < 1 || (prior != null && frame.width != prior.width))
                             return@coroutineScope CaptureCompletion.ALIGNMENT_FAILED
+                        // First: top through lower selection edge. Later candidates:
+                        // upper selection edge through bottom. Only the selected rows
+                        // participate in matching, and only the last accepted tail survives.
+                        val above = if (prior == null && extend) source.contentTopInScreen else 0
+                        if (above !in 0 until frame.height) return@coroutineScope CaptureCompletion.ALIGNMENT_FAILED
                         if (prior == null) {
-                            top = if (extend) source.contentTopInScreen.coerceIn(0, frame.height - 1) else 0
-                            bottom = if (extend) source.contentBottomInScreen.coerceIn(top + 1, frame.height) else frame.height
+                            bandHeight = frame.height - above
+                        } else if (frame.height != bandHeight + (footer?.height ?: 0)) {
+                            return@coroutineScope CaptureCompletion.ALIGNMENT_FAILED
                         }
-                        val band = frame.crop(top, bottom - top)
+                        val band = frame.crop(above, bandHeight)
                         if (matcher.isFrameAllBlack(band)) return@coroutineScope CaptureCompletion.SECURE_BLOCKED
+                        val below = when {
+                            !extend -> null
+                            prior == null -> source.takeSingleScreenTail()
+                            frame.height > bandHeight -> frame.crop(bandHeight, frame.height - bandHeight)
+                            else -> null
+                        }
+                        if (prior == null) {
+                            header = if (above == 0) null else frame.crop(0, above)
+                            footer = below
+                            viewportHeight = frame.height + (below?.height ?: 0)
+                            if (extend) source.setCaptureSpan(CaptureSpan.LAST)
+                        }
                         // One in-flight projection read overlaps disk flushes and CPU matching.
                         // The trusted anchor, candidate and in-flight pixels are never shared.
                         if (command == null && source.supportsReadAhead &&
@@ -165,7 +189,7 @@ internal class ContinuousCapture(
                             readAhead = async { read(nextIndex) }
                         }
                         if (prior == null) {
-                            anchor = frame
+                            anchor = band
                             accepted++
                             report()
                             if (command != null && stop() == null) {
@@ -175,20 +199,40 @@ internal class ContinuousCapture(
                                 driver = async { auto.run() }
                             }
                         } else {
-                            val previous = prior.crop(top, bottom - top)
-                            val motion = motionMatcher.find(previous, band)
+                            val motion = motionMatcher.find(prior, band)
                             if (motion != null) {
+                                // Don't let a smaller recovered overlap reach behind
+                                // rows already committed from the preceding frame.
+                                if (pending > motion.bottom) {
+                                    gap = true
+                                    source.recycleFrame(frame)
+                                    scroller?.observed(index, accepted, true, movingTop, movingBottom, started, lastDelta)
+                                    continue
+                                }
                                 if (!store.hasSpace(reserve, prior.width.toLong() * prior.height * 4))
                                     return@coroutineScope CaptureCompletion.STORAGE_FULL
-                                join(prior, frame, motion)
+                                join(prior, band, motion)
+                                footer = below
                                 signals.moved()
                                 gap = false
-                                source.recycleFrame(prior)
-                            } else if (rewindBounce(frame, previous, band)) {
+                                previousAnchor?.let(source::recycleFrame)
+                                // Keep at most one extra frame to recover from a
+                                // non-uniform overscroll stretch. Reuse its buffer
+                                // on the next join, and skip it on small heaps.
+                                previousAnchor = if (prior.pixels.size * 4L * 8 < Runtime.getRuntime().maxMemory()) {
+                                    prior
+                                } else {
+                                    source.recycleFrame(prior)
+                                    null
+                                }
+                            } else if (rewindBounce(prior, band)) {
+                                footer = below
                                 gap = false
                                 source.recycleFrame(prior)
-                            } else if (motionMatcher.lastShift == 0 &&
-                                sameDocumentAtSeam(previous, band)) {
+                            } else if ((motionMatcher.lastShift == 0 ||
+                                (accepted == 1 && motionMatcher.lastShift < 0 && bottomChanged(prior, band))) &&
+                                sameDocumentAtSeam(prior, band)) {
+                                edgeChange = bottomChanged(prior, band)
                                 // A first gesture can be consumed by collapsing chrome.
                                 // Keep the original header until the document actually moves.
                                 // At the end, refresh only the tail of the settled document.
@@ -196,23 +240,30 @@ internal class ContinuousCapture(
                                 if (accepted == 1) {
                                     source.recycleFrame(frame)
                                 } else {
-                                    anchor = frame
+                                    anchor = band
+                                    footer = below
                                     source.recycleFrame(prior)
                                 }
                             } else {
-                                // Never replace a good anchor on an unproven shift.
-                                gap = !analyzer.samePosition(previous, band)
-                                if (gap && ++misses <= 3) {
-                                    MaterialLongLogStore.captureEvent("continuous unmatched",
-                                        "sample=$samples frame=${band.width}x${band.height} hint=${motionMatcher.lastShift}")
+                                val hint = motionMatcher.lastShift
+                                gap = !analyzer.samePosition(prior, band)
+                                if (gap && recoverStretchedTail(band)) {
+                                    gap = false
+                                    footer = below
+                                    source.recycleFrame(prior)
+                                } else {
+                                    if (gap && ++misses <= 3) {
+                                        MaterialLongLogStore.captureEvent("continuous unmatched",
+                                            "sample=$samples frame=${band.width}x${band.height} hint=$hint")
+                                    }
+                                    source.recycleFrame(frame)
                                 }
-                                source.recycleFrame(frame)
                             }
                         }
                     }
                 }
                 stop()?.let { return@coroutineScope completion(it) }
-                scroller?.observed(index, accepted, gap, movingTop, movingBottom, started, lastDelta)
+                scroller?.observed(index, accepted, gap, movingTop, movingBottom, started, lastDelta, edgeChange)
                 if (command == null && !gap && signals.atBottom()) return@coroutineScope CaptureCompletion.COMPLETED
             }
             completion(stop() ?: CaptureCompletion.INTERRUPTED)
@@ -231,7 +282,9 @@ internal class ContinuousCapture(
         // Choose a seam inside the overlap, well above scrollbars and floating
         // bottom controls. Emit rows only once, including the very first header.
         val overlap = band.bottom - band.top - band.delta
-        val cut = maxOf(pending, top + band.bottom - overlap / 3)
+        val cut = maxOf(pending, band.seam ?: (band.bottom - overlap / 3))
+        header?.let(store::appendStrip)
+        header = null
         if (cut > pending) store.appendStrip(previous.crop(pending, cut - pending))
         pending = cut - band.delta
         movingTop = band.top
@@ -243,19 +296,36 @@ internal class ContinuousCapture(
     }
 
     private fun report() {
-        val height = checkNotNull(anchor).height
-        val current = store.currentHeightPx + height - pending
+        val current = store.currentHeightPx + (header?.height ?: 0) + bandHeight - pending + (footer?.height ?: 0)
         highWater = maxOf(highWater, current)
-        onProgress(CaptureProgress(accepted, current, height))
+        onProgress(CaptureProgress(accepted, current, viewportHeight))
+    }
+
+    // Only called after a stationary document was proved at the seam. A
+    // changing footer can consume a swipe without moving any document pixels.
+    private fun bottomChanged(previous: PixelSlice, next: PixelSlice): Boolean {
+        var rows = 0
+        for (y in next.height * 2 / 3 until next.height step 3) {
+            var changed = 0
+            for (i in 1..12) {
+                val x = i * next.width / 13
+                if (previous.getPixel(x, y) != next.getPixel(x, y)) changed++
+            }
+            if (changed >= 4 && ++rows >= 3) return true
+        }
+        return false
     }
 
     private fun sameDocumentAtSeam(previous: PixelSlice, next: PixelSlice): Boolean {
         val limit = if (accepted == 1) previous.height else movingBottom
-        val seam = if (accepted == 1) limit / 2 else pending - top
+        val seam = if (accepted == 1) limit / 2 else pending
         if (seam !in movingTop until limit) return false
         val span = limit - movingTop
         val start = maxOf(movingTop, minOf(seam - 8, movingTop + span / 3))
-        val end = minOf(limit, maxOf(seam + 8, movingTop + span * 2 / 3))
+        // Before the first join there is no committed seam. A dismissible
+        // panel can cover almost the lower two fifths of the viewport.
+        val end = if (accepted == 1) limit * 3 / 5
+            else minOf(limit, maxOf(seam + 8, movingTop + span * 2 / 3))
         val margin = next.width / 16
         val step = maxOf(1, next.width / 48)
         var distinct = 0
@@ -274,17 +344,35 @@ internal class ContinuousCapture(
     // Android may overshoot the last pixel, then spring back a few rows in
     // multiple steps. Move the seam inside the unwritten tail. Committed rows
     // are never changed and the pinned footer comes from the settled frame.
-    private fun rewindBounce(
-        next: PixelSlice, previous: PixelSlice, band: PixelSlice
-    ): Boolean {
+    private fun rewindBounce(previous: PixelSlice, band: PixelSlice): Boolean {
         val back = -motionMatcher.lastShift
         if (accepted < 2 || back < 1) return false
-        val settled = store.currentHeightPx + next.height - pending - back
-        if (settled < next.height || highWater - settled > minOf(96, band.height / 16)) return false
-        val reverse = motionMatcher.verify(band, previous, back) ?: return false
-        if (pending < top + reverse.top || pending + back > top + reverse.bottom) return false
+        val settled = store.currentHeightPx + band.height + (footer?.height ?: 0) - pending - back
+        if (settled < viewportHeight || highWater - settled > minOf(96, band.height / 16)) return false
+        val reverse = motionMatcher.verifyBounce(band, previous, back) ?: return false
+        if (pending < reverse.top || pending + back > reverse.bottom) return false
+        return correctTail(band, back)
+    }
+
+    // Android's stretch effect can leave the first half of the overlap
+    // aligned while expanding the last rows. No single reverse translation
+    // can undo that. Match the settled page directly to the frame that
+    // supplied the last written seam. Never move or rewrite committed rows.
+    private fun recoverStretchedTail(band: PixelSlice): Boolean {
+        val base = previousAnchor ?: return false
+        val recovered = motionMatcher.find(base, band) ?: return false
+        val back = lastDelta - recovered.delta
+        val cut = pending + lastDelta
+        val settled = store.currentHeightPx + band.height + (footer?.height ?: 0) - pending - back
+        if (back <= 0 || settled < viewportHeight || highWater - settled > minOf(96, band.height / 16)) return false
+        if (cut !in (recovered.top + recovered.delta)..recovered.bottom) return false
+        return correctTail(band, back)
+    }
+
+    private fun correctTail(band: PixelSlice, back: Int): Boolean {
         pending += back
-        anchor = next
+        lastDelta -= back
+        anchor = band
         accepted++
         report()
         return true

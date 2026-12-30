@@ -75,8 +75,8 @@ internal fun CaptureSettings(
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(uiText("首末屏补全", "Include top and bottom"), style = MaterialTheme.typography.titleMedium)
-                Text(uiText("补回选区上方的首屏内容和下方的末屏内容。左右边界不变。",
-                    "Keep the first screen above the selection and the last screen below it. Side crops stay in place."),
+                Text(uiText("首屏截选区及上方，末屏截选区及下方。左右不变，仅一屏时上下都保留。",
+                    "Include the area above the selection on the first screen and below it on the last. Keep both for a single screen. Side crops stay in place."),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(checked = extend, onCheckedChange = null, enabled = editable)

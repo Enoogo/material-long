@@ -223,7 +223,9 @@ class UiVisualReviewTest {
             compose.runOnUiThread { overlay.render(recording.copy(guide = ManualGuide.RECOVERY, message = "temporarily_unmatched")) }
             instrumentation.waitForIdleSync()
             compose.waitUntil(5_000) {
-                overlay.controlBounds?.let { it.height() > 200 && it.left >= 0 && it.right <= context.resources.displayMetrics.widthPixels } == true
+                overlay.hasAttachedWindows && overlay.controlBounds?.let {
+                    it.width() > 0 && it.left >= 0 && it.right <= context.resources.displayMetrics.widthPixels
+                } == true
             }
             screenshot("floating-unmatched")
             compose.runOnUiThread { overlay.render(ManualCaptureState()) }

@@ -53,11 +53,14 @@ class ContinuousCaptureTest {
         val source = object : FrameCapturer {
             override val fullHeightMode = true
             override val contentTopInScreen = 62
-            override val contentBottomInScreen = 388
-            override fun setCaptureSpan(span: CaptureSpan) { assertEquals(CaptureSpan.FULL, span) }
+            override fun setCaptureSpan(span: CaptureSpan) {
+                assertEquals(if (sample == 0) CaptureSpan.FIRST else CaptureSpan.LAST, span)
+            }
+            override fun takeSingleScreenTail() = frame(0).crop(388, height - 388)
             override suspend fun captureFrame(): PixelSlice {
                 if (sample == 7) delay(15000)
-                return frame(positions[sample++])
+                val image = frame(positions[sample++])
+                return if (sample == 1) image.crop(0, 388) else image.crop(62, height - 62)
             }
         }
         val engine = MaterialLongEngine(OverlapMatcher(), null, TileStore(folder.root, 128, true), source)
@@ -81,7 +84,7 @@ class ContinuousCaptureTest {
             }
             return pixels
         }
-        for (step in listOf(1, 19, 20, 113)) {
+        for (step in listOf(1, 19, 20, 113, 148, 172)) {
             assertEquals(step, matcher.find(list(0), list(step))?.delta)
             assertNull(matcher.find(list(step), list(0)))
         }
@@ -113,6 +116,28 @@ class ContinuousCaptureTest {
         val tiles = engine.startContinuousWeaving(signals)
         assertEquals(CaptureCompletion.COMPLETED, engine.completionReason)
         verify(tiles, 810)
+    }
+
+    @Test fun aStretchedLastScreenIsReplacedWithTheSettledRowsWithoutRewritingTheSeam() = runTest {
+        val stretched = frame(181)
+        val end = height - footer
+        for (y in end - 1 downTo 190) {
+            val original = y - (y - 188) / 14
+            stretched.pixels.copyInto(stretched.pixels, y * width, original * width, (original + 1) * width)
+        }
+        val samples = listOf(frame(0), stretched, frame(169))
+        var index = 0
+        lateinit var engine: MaterialLongEngine
+        val source = object : FrameCapturer {
+            override suspend fun captureFrame(): PixelSlice {
+                if (index == samples.lastIndex) engine.stop()
+                return samples[index++]
+            }
+        }
+        engine = MaterialLongEngine(OverlapMatcher(), null, TileStore(folder.root, 128, true), source)
+        val tiles = engine.startContinuousWeaving(ScrollSignals())
+        assertEquals(CaptureCompletion.USER_STOPPED, engine.completionReason)
+        verify(tiles, 169)
     }
 
     @Test fun movingEdgeDoesNotEraseTheVoteForAShortOverlap() {

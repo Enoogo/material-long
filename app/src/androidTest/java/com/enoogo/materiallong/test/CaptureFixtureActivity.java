@@ -34,6 +34,49 @@ public class CaptureFixtureActivity extends Activity {
             showGuide();
             return;
         }
+        if (getIntent().getBooleanExtra("article", false)) {
+            android.webkit.WebView web = new android.webkit.WebView(this);
+            StringBuilder html = new StringBuilder("<meta name='viewport' content='width=device-width'><style>"
+                + "body{margin:0;padding:36px 20px 40px;background:#fffcf2;color:#26344a}h3{color:#224483}"
+                + "p{font:17px/1.55 sans-serif}section{border-bottom:1px solid #aaa}</style>");
+            for (int i = 1; i <= 24; i++) {
+                html.append("<section><h3>Article ").append(i).append(" / 24</h3><p>Chapter ")
+                    .append(i).append(" · Page alignment, scrolling and overlap. ")
+                    .append("A longer paragraph with a numbered final line. ".repeat(1 + i % 3))
+                    .append("End ").append(i).append(".</p></section>");
+            }
+            web.loadDataWithBaseURL(null, html.toString(), "text/html", "UTF-8", null);
+            setContentView(web);
+            return;
+        }
+        if (getIntent().getBooleanExtra("chat", false)) {
+            LinearLayout root = column();
+            root.setFitsSystemWindows(true);
+            root.setBackgroundColor(0xff192134);
+            TextView title = label("离线测试 · 消息列表", 18, Color.WHITE, true);
+            title.setGravity(android.view.Gravity.CENTER);
+            root.addView(title, new LinearLayout.LayoutParams(-1, dp(56)));
+            scroll = new ScrollView(this);
+            LinearLayout messages = column();
+            for (int i = 1; i <= 42; i++) {
+                TextView item = label("Message " + i + " / 42\n" + "按顺序核对内容。".repeat(1 + i % 3), 16, Color.WHITE, false);
+                item.setPadding(dp(12), dp(10), dp(12), dp(10));
+                boolean left = i % 2 == 0;
+                item.setBackgroundColor(left ? 0xff414d65 : 0xff285b62);
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(263), -2);
+                p.gravity = left ? android.view.Gravity.START : android.view.Gravity.END;
+                p.setMargins(dp(16), dp(8), dp(16), dp(8));
+                messages.addView(item, p);
+            }
+            scroll.addView(messages);
+            root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+            TextView composer = label("输入框 · 只应在末尾出现一次", 16, 0xff222222, false);
+            composer.setBackgroundColor(0xffdddddd);
+            composer.setGravity(android.view.Gravity.CENTER);
+            root.addView(composer, new LinearLayout.LayoutParams(-1, dp(64)));
+            setContentView(root);
+            return;
+        }
         float density = getResources().getDisplayMetrics().density;
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
@@ -80,7 +123,26 @@ public class CaptureFixtureActivity extends Activity {
             footer.setText("Fixed footer · retained once"); footer.setTextSize(18);
             footer.setBackgroundColor(Color.rgb(223, 233, 227));
             root.addView(footer, new LinearLayout.LayoutParams(-1, (int)(64 * density)));
-            if (getIntent().getBooleanExtra("collapseChrome", false)) {
+            if (getIntent().getBooleanExtra("slidingSheet", false)) {
+                // A panel consumes the initial drag and then animates offscreen.
+                // Rows underneath are revealed, but the document hasn't moved yet.
+                footer.getLayoutParams().height = dp(330);
+                footer.setBackgroundColor(0xffee5578);
+                footer.setText("Collapsible options panel");
+                footer.setOnTouchListener((v, event) -> {
+                    if (event.getActionMasked() == android.view.MotionEvent.ACTION_MOVE && !v.isSelected()) {
+                        v.setSelected(true);
+                        android.animation.ValueAnimator dismiss = android.animation.ValueAnimator.ofInt(dp(330), 0);
+                        dismiss.setDuration(900);
+                        dismiss.addUpdateListener(anim -> {
+                            v.getLayoutParams().height = (Integer) anim.getAnimatedValue();
+                            root.requestLayout();
+                        });
+                        dismiss.start();
+                    }
+                    return true;
+                });
+            } else if (getIntent().getBooleanExtra("collapseChrome", false)) {
                 // Model a browser that changes the viewport during the first drag.
                 // Independent of the scroll offset, both bars shrink in the same frame.
                 footer.getLayoutParams().height = dp(150);

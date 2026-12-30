@@ -22,7 +22,8 @@ internal class ContinuousScroller(
 ) {
     private data class Observation(
         val index: Int, val accepted: Int, val gap: Boolean,
-        val top: Int, val bottom: Int, val timeMs: Long, val cautious: Boolean
+        val top: Int, val bottom: Int, val timeMs: Long, val cautious: Boolean,
+        val footerChange: Int = 0
     )
 
     private val latest = MutableStateFlow(Observation(0, 1, false, 0, 0, now(), false))
@@ -30,7 +31,8 @@ internal class ContinuousScroller(
     private var filteredSpan = 0f
     @Volatile var requested = 0
 
-    fun observed(index: Int, count: Int, gap: Boolean, top: Int, bottom: Int, started: Long, delta: Int) {
+    fun observed(index: Int, count: Int, gap: Boolean, top: Int, bottom: Int, started: Long, delta: Int,
+                 footerChanged: Boolean = false) {
         val prev = latest.value
         val span = bottom - top
         // Slow down before losing overlap when a frame is late, a toolbar is
@@ -39,7 +41,8 @@ internal class ContinuousScroller(
             (span > 0 && delta > span * .5f)) {
             safeFramesNeeded = 4
         } else if (count > prev.accepted && safeFramesNeeded > 0) safeFramesNeeded--
-        latest.value = Observation(index, count, gap, top, bottom, started, safeFramesNeeded > 0)
+        latest.value = Observation(index, count, gap, top, bottom, started, safeFramesNeeded > 0,
+            if (footerChanged) index else prev.footerChange)
     }
 
     private fun now() = System.nanoTime() / 1_000_000
@@ -63,10 +66,11 @@ internal class ContinuousScroller(
 
     suspend fun run(): CaptureCompletion {
         var still = 0
+        var retriedFooter = false
         var cancelled = 0
         while (stop() == null) {
             val before = latest.value
-            val completed = controller.executeControlledScroll(drag(before, still > 0))
+            val completed = controller.executeControlledScroll(drag(before, still > 0 || retriedFooter))
             stop()?.let { return it }
             val lift = requested
             var after = latest.value
@@ -74,14 +78,18 @@ internal class ContinuousScroller(
             // repeatedly dragging against the boundary. A new range means more
             // content loaded. Keep the two-drag fallback for unreported ranges.
             val boundary = after.accepted
-            while (signals.measuredEnd() && after.accepted <= boundary + 1 && after.index - lift < 10) {
+            while (signals.measuredEnd() && (retriedFooter || after.footerChange <= before.index) &&
+                after.accepted <= boundary + 1 && after.index - lift < 10) {
                 after = latest.first { it.index > after.index }
-                if (after.index > lift && !after.gap && signals.measuredEnd() && signals.atBottom())
+                if (after.index > lift && !after.gap && (retriedFooter || after.footerChange <= before.index) &&
+                    signals.measuredEnd() && signals.atBottom())
                     return CaptureCompletion.COMPLETED
             }
             // A healthy stream already saw the page move. Re-engage immediately,
             // including when the next screenshot is still being processed.
-            if (after.index <= lift && (after.accepted == before.accepted || after.gap || now() - after.timeMs > 620L)) {
+            val changingFooter = !retriedFooter && after.footerChange > before.index
+            if (after.index <= lift && ((after.accepted == before.accepted && !changingFooter) ||
+                after.gap || now() - after.timeMs > 620L)) {
                 after = latest.first { it.index > lift }
             }
             while (after.gap) {
@@ -90,9 +98,15 @@ internal class ContinuousScroller(
             }
             if (after.accepted > before.accepted) {
                 still = 0
+                retriedFooter = false
                 cancelled = 0
             } else if (!completed) {
                 if (++cancelled >= 3) return CaptureCompletion.SCROLL_FAILED
+            } else if (!retriedFooter && after.footerChange > before.index) {
+                // The first drag dismissed a sheet. Immediately re-engage
+                // higher up. Bound the retry for a permanently animated footer.
+                retriedFooter = true
+                still = 0
             } else {
                 if (++still >= 2) return CaptureCompletion.COMPLETED
                 delay(450) // Confirm an apparent end, including lazy-loading pages.

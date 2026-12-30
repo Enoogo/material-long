@@ -8,12 +8,19 @@ import kotlin.math.abs
  * Recover the common document independently of either screen edge. This runs
  * only when the ordinary moving band failed to validate a translation.
  */
-internal class InteriorOverlap(private val analyzer: ManualFrameAnalyzer) {
+internal class InteriorOverlap(
+    private val analyzer: ManualFrameAnalyzer,
+    private val changingFill: (PixelSlice, PixelSlice, MovingBandMatcher.Band) -> MovingBandMatcher.Band?
+) {
     private var first = IntArray(0)
     private var second = IntArray(0)
     private var heads = IntArray(0)
     private var next = IntArray(0)
     private var votes = IntArray(0)
+    // A repeated paragraph can give a reverse offset almost as many votes.
+    // This hint alone is never sufficient to commit a translation.
+    var forwardHint: Int? = null
+        private set
 
     fun find(a: PixelSlice, b: PixelSlice): MovingBandMatcher.Band? {
         val h = a.height
@@ -50,12 +57,17 @@ internal class InteriorOverlap(private val analyzer: ManualFrameAnalyzer) {
             }
         }
         var peak = 0
+        var forward = 0
         var runnerUp = 0
         for (i in 1 until votes.size) {
+            if (i > h && votes[i] > votes[forward]) forward = i
             if (votes[i] > votes[peak]) {
                 runnerUp = votes[peak]
                 peak = i
             } else runnerUp = maxOf(runnerUp, votes[i])
+        }
+        forwardHint = (forward - h).takeIf {
+            votes[forward] >= maxOf(10, h / 100) && votes[forward] * 5 >= votes[peak] * 4
         }
         // Include backwards candidates in the competition, but never use
         // one to append new rows. Keep the anchor if the direction is unclear.
@@ -95,9 +107,14 @@ internal class InteriorOverlap(private val analyzer: ManualFrameAnalyzer) {
                     abs((old shr 16 and 255) - (fresh shr 16 and 255)) > 8) wrong++
             }
         }
+        val band = MovingBandMatcher.Band(start - shift, end, shift, wrong.toFloat() / compared, true)
         if (wrong > compared / 40 ||
-            !analyzer.consistentStableFeatures(a, b, start - shift, end, shift, useMask = false)) return null
-        return MovingBandMatcher.Band(start - shift, end, shift, wrong.toFloat() / compared, true)
+            !analyzer.consistentStableFeatures(a, b, start - shift, end, shift, useMask = false)) {
+            // A small final movement may expose only a few rows while a
+            // changing panel dominates the difference between both screens.
+            return changingFill(a, b, band)
+        }
+        return band
     }
 
     private fun signatures(frame: PixelSlice, dest: IntArray) {

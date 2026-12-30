@@ -57,9 +57,9 @@ class LauncherMarkTest {
             assertTrue(ink(62.5, y))
             assertFalse(ink(72.4, y))
         }
-        assertTrue(ink(39.7, 27.5))
-        assertFalse(ink(39.7, 25.9))
-        assertFalse(ink(39.7, 29.1))
+        for (y in listOf(22.0, 27.5, 33.0)) assertTrue(ink(33.0, y))
+        assertFalse(ink(33.0, 25.9))
+        assertFalse(ink(33.0, 29.1))
         assertTrue(ink(55.0, 22.0))
         assertTrue(ink(55.0, 33.0))
         assertFalse(ink(55.0, 35.0))

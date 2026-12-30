@@ -9,7 +9,8 @@ import kotlin.math.abs
  * identical list divider cannot vote for a displacement by itself.
  */
 internal object MovingBandMatcher {
-    data class Band(val top: Int, val bottom: Int, val delta: Int, val error: Float, val trimmedTail: Boolean)
+    data class Band(val top: Int, val bottom: Int, val delta: Int, val error: Float, val trimmedTail: Boolean,
+                    val seam: Int? = null)
     private const val COLS = 32
 
     private fun distance(a: Int, b: Int): Int = maxOf(

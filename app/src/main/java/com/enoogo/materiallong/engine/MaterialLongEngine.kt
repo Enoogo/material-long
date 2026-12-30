@@ -86,6 +86,7 @@ class MaterialLongEngine(
 
         var initialFrame: PixelSlice? = null
         var prevSlice: PixelSlice? = null
+        var acceptedTail: PixelSlice? = null
         var viewportHeight = 0
         var viewportWidth = 0
         var isInitialFrameWritten = false
@@ -104,6 +105,11 @@ class MaterialLongEngine(
                 val footerHeight = bottomBarHeight
                 bottomBarHeight = 0
                 if (last != null) tileStore.appendStrip(last.crop(last.height - footerHeight, footerHeight))
+            }
+            acceptedTail?.let {
+                acceptedTail = null
+                tileStore.finalizeTiles()
+                tileStore.appendStrip(it)
             }
             return tileStore.finalizeTiles()
         }
@@ -146,11 +152,13 @@ class MaterialLongEngine(
             viewportHeight = captured0.height
             viewportWidth = captured0.width
             initialFrame = captured0
+            if (fullHeight) acceptedTail = frameCapturer.takeSingleScreenTail()
+            val extraRows = acceptedTail?.height ?: 0
             frameWindow.add(matchFrame)
             prevSlice = matchFrame
             frameCount = 1
             reportProgress()
-            if (fullHeight) frameCapturer.setCaptureSpan(CaptureSpan.BAND)
+            if (fullHeight) frameCapturer.setCaptureSpan(CaptureSpan.LAST)
 
             // Condition 1: Adaptive gesture coordinate mapping with double-clamped stroke
             var effectiveCommand = scrollCommand ?: run {
@@ -190,9 +198,20 @@ class MaterialLongEngine(
                     break
                 }
                 val currentPrev = prevSlice ?: break
+                var candidateTail: PixelSlice? = null
                 Log.d(TAG, "Processing frame $frameIndex...")
                 when (val step = processFrameStep(
                     prevSlice = currentPrev,
+                    readBand = {
+                        val screen = frameCapturer.captureFrame()
+                        if (screen != null && extraRows > 0 && screen.height == currentPrev.height + extraRows) {
+                            candidateTail = screen.crop(currentPrev.height, extraRows)
+                            screen.crop(0, currentPrev.height)
+                        } else {
+                            candidateTail = null
+                            screen
+                        }
+                    },
                     command = effectiveCommand,
                     onMotion = { top, bottom ->
                         if (scrollCommand != null) {
@@ -240,12 +259,14 @@ class MaterialLongEngine(
                     is FrameStepResult.Continue -> {
                         failedScrollAttempts = 0
                         prevSlice = step.nextSlice
+                        if (isInitialFrameWritten) acceptedTail = candidateTail
                         hasStitchedAny = true
                         frameCount++
                     }
                     is FrameStepResult.Completed -> {
                         if (step.finalSlice != null) {
                             prevSlice = step.finalSlice
+                            if (isInitialFrameWritten) acceptedTail = candidateTail
                         }
                         hasStitchedAny = true
                         if (step.finalSlice != null) frameCount++
@@ -282,12 +303,7 @@ class MaterialLongEngine(
                 if (_state.value == MaterialLongState.ERROR) failureMessage = completionReason.name.lowercase()
             }
 
-            val bottomStrip = if (fullHeight && _state.value != MaterialLongState.ERROR) captureBottomStrip() else null
-            var tiles = finalizeContent()
-            if (bottomStrip != null) {
-                tileStore.appendStrip(bottomStrip)
-                tiles = tileStore.finalizeTiles()
-            }
+            val tiles = finalizeContent()
             Log.i(TAG, "Full-height=$fullHeight tiles=${tiles.size}")
             onProgress(CaptureProgress(frameCount, tiles.sumOf { it.height }, viewportHeight))
             Log.i(TAG, "Weaving finalized: state=${_state.value}, hasStitchedAny=$hasStitchedAny, tileCount=${tiles.size}")
@@ -333,6 +349,7 @@ class MaterialLongEngine(
         var initialFrame: PixelSlice? = null
         var anchor: PixelSlice? = null
         var anchorRaw: PixelSlice? = null
+        var acceptedTail: PixelSlice? = null
         var anchorChanges: BooleanArray? = null
         var initialWritten = false
         var bottomBarHeight = 0
@@ -360,6 +377,10 @@ class MaterialLongEngine(
                 bottomBarHeight = 0
                 anchor?.let { tileStore.appendStrip(it.crop(it.height - footer, footer)) }
             }
+            acceptedTail?.let {
+                acceptedTail = null
+                tileStore.appendStrip(it)
+            }
             return tileStore.finalizeTiles()
         }
         fun fail(reason: CaptureCompletion) {
@@ -379,27 +400,20 @@ class MaterialLongEngine(
             _state.value = MaterialLongState.CAPTURING
 
             val fullHeight = frameCapturer.fullHeightMode
-            if (fullHeight && frameCapturer.contentTopInScreen > 0) {
-                runCatching {
-                    frameCapturer.setCaptureSpan(CaptureSpan.TOP_ONLY)
-                    frameCapturer.captureFrame()?.takeIf { it.height > 0 }?.let { tileStore.appendStrip(it) }
-                }.onFailure { Log.w(TAG, "Top extension unavailable", it) }
-                frameCapturer.setCaptureSpan(CaptureSpan.BAND)
-                // The manual sampler polls quickly; let the screenshot API recover.
-                delay(400L)
-            }
+            if (fullHeight) frameCapturer.setCaptureSpan(CaptureSpan.FIRST)
 
             var handledRaw: PixelSlice? = null
             var firstAttempts = 0
             var initialRaw: PixelSlice? = null
+            var initialScreen: PixelSlice? = null
             var initialStableSamples = 0
             while (anchor == null && !isStopRequested) {
                 if (firstAttempts++ >= FIRST_FRAME_ATTEMPTS) {
                     fail(CaptureCompletion.INTERRUPTED)
                     return emptyList()
                 }
-                val raw = when (val sample = frameCapturer.sampleFrame()) {
-                    FrameSample.NoNewFrame -> initialRaw
+                val screen = when (val sample = frameCapturer.sampleFrame()) {
+                    FrameSample.NoNewFrame -> initialScreen
                     is FrameSample.Failed -> {
                         fail(sample.reason)
                         return emptyList()
@@ -407,14 +421,21 @@ class MaterialLongEngine(
                     is FrameSample.Available -> sample.frame
                 }
                 if (isStopRequested) break
-                if (raw != null) {
+                if (screen != null) {
+                    initialScreen = screen
+                    val above = if (fullHeight) frameCapturer.contentTopInScreen else 0
+                    if (above !in 0 until screen.height) {
+                        fail(CaptureCompletion.ALIGNMENT_FAILED)
+                        return emptyList()
+                    }
+                    val raw = screen.crop(above, screen.height - above)
                     val priorInitialRaw = initialRaw
                     initialStableSamples = if (priorInitialRaw?.let { analyzer.samePosition(it, raw) } == true) {
                         initialStableSamples + 1
                     } else 1
                     initialRaw = raw
                     if (initialStableSamples >= STABLE_SAMPLE_COUNT) {
-                        when (val clean = frameCapturer.captureCleanFrame(raw)) {
+                        when (val clean = frameCapturer.captureCleanFrame(screen)) {
                             FrameSample.NoNewFrame -> Unit
                             is FrameSample.Failed -> {
                                 fail(clean.reason)
@@ -422,24 +443,31 @@ class MaterialLongEngine(
                             }
                             is FrameSample.Available -> {
                                 if (isStopRequested) break
-                                if (clean.frame.height <= 0) {
+                                if (clean.frame.height != screen.height) {
                                     fail(CaptureCompletion.ALIGNMENT_FAILED)
                                     return emptyList()
                                 }
-                                if (analyzer.isSecureBlocked(clean.frame)) {
+                                val band = clean.frame.crop(above, raw.height)
+                                if (analyzer.isSecureBlocked(band)) {
                                     fail(CaptureCompletion.SECURE_BLOCKED)
                                     return emptyList()
                                 }
-                                if (analyzer.samePosition(raw, clean.frame)) {
-                                    initialFrame = clean.frame
-                                    anchor = clean.frame
+                                if (analyzer.samePosition(raw, band)) {
+                                    if (above > 0) tileStore.appendStrip(clean.frame.crop(0, above))
+                                    if (fullHeight) {
+                                        acceptedTail = frameCapturer.takeSingleScreenTail()
+                                        frameCapturer.setCaptureSpan(CaptureSpan.LAST)
+                                    }
+                                    initialFrame = band
+                                    anchor = band
                                     anchorRaw = raw
                                     anchorChanges = mergeChanges(priorInitialRaw?.let { analyzer.changedRegions(it, raw) },
-                                        analyzer.changedRegions(raw, clean.frame))
+                                        analyzer.changedRegions(raw, band))
                                     handledRaw = raw
-                                    viewportWidth = clean.frame.width
-                                    viewportHeight = clean.frame.height
+                                    viewportWidth = band.width
+                                    viewportHeight = band.height
                                     initialRaw = null
+                                    initialScreen = null
                                     frameCount = 1
                                     reportProgress()
                                 } else initialStableSamples = 0
@@ -451,6 +479,7 @@ class MaterialLongEngine(
             }
 
             var previousRaw: PixelSlice? = handledRaw
+            var previousScreen: PixelSlice? = null
             var stableSamples = 1
             while (anchor != null && frameCount < maxFrames && !isStopRequested) {
                 delay(MANUAL_SAMPLE_INTERVAL_MS)
@@ -459,11 +488,11 @@ class MaterialLongEngine(
                     fail(CaptureCompletion.STORAGE_FULL)
                     break
                 }
-                val raw = when (val sample = frameCapturer.sampleFrame()) {
+                val screen = when (val sample = frameCapturer.sampleFrame()) {
                     // ImageReader need not publish duplicate buffers on an idle display.
                     // A previously changed sample can settle during a quiet interval;
                     // the clean confirmation below still verifies its position.
-                    FrameSample.NoNewFrame -> previousRaw ?: continue
+                    FrameSample.NoNewFrame -> previousScreen ?: continue
                     is FrameSample.Failed -> {
                         fail(sample.reason)
                         break
@@ -471,6 +500,12 @@ class MaterialLongEngine(
                     is FrameSample.Available -> sample.frame
                 }
                 if (isStopRequested) break
+                if (screen.height != viewportHeight + (acceptedTail?.height ?: 0)) {
+                    fail(CaptureCompletion.ALIGNMENT_FAILED)
+                    break
+                }
+                previousScreen = screen
+                val raw = screen.crop(0, viewportHeight)
                 val priorRaw = previousRaw
                 stableSamples = if (priorRaw?.let { analyzer.samePosition(it, raw) } == true) {
                     stableSamples + 1
@@ -489,7 +524,7 @@ class MaterialLongEngine(
                 if (stableSamples < STABLE_SAMPLE_COUNT || (unmatchedActive && handledRaw == raw)) continue
                 val sampledChanges = priorRaw?.let { analyzer.changedRegions(it, raw) }
 
-                val clean = when (val sample = frameCapturer.captureCleanFrame(raw)) {
+                val cleanScreen = when (val sample = frameCapturer.captureCleanFrame(screen)) {
                     FrameSample.NoNewFrame -> continue
                     is FrameSample.Failed -> {
                         fail(sample.reason)
@@ -500,6 +535,11 @@ class MaterialLongEngine(
                 // End never initiates a new screenshot. An in-flight read after End is also
                 // discarded, since a notification panel or return transition may now be visible.
                 if (isStopRequested) break
+                if (cleanScreen.height != screen.height) {
+                    fail(CaptureCompletion.ALIGNMENT_FAILED)
+                    break
+                }
+                val clean = cleanScreen.crop(0, viewportHeight)
                 if (!analyzer.samePosition(raw, clean)) {
                     stableSamples = 0
                     continue
@@ -548,6 +588,8 @@ class MaterialLongEngine(
                             bottomBarHeight = extendBody(currentAnchor, bottomBarHeight, end)
                         }
                         appendIncrementStrip(clean, motion.deltaY, bottomBarHeight)
+                        if (cleanScreen.height > viewportHeight)
+                            acceptedTail = cleanScreen.crop(viewportHeight, cleanScreen.height - viewportHeight)
                         anchor = clean
                         anchorRaw = raw
                         anchorChanges = candidateChanges
@@ -589,12 +631,7 @@ class MaterialLongEngine(
                 } else MaterialLongState.ERROR
                 if (_state.value == MaterialLongState.ERROR) failureMessage = completionReason.name.lowercase()
             }
-            val bottomStrip = if (fullHeight) captureBottomStrip() else null
-            var tiles = finalizeContent()
-            if (bottomStrip != null) {
-                tileStore.appendStrip(bottomStrip)
-                tiles = tileStore.finalizeTiles()
-            }
+            val tiles = finalizeContent()
             if (frameCount > 0) onProgress(CaptureProgress(frameCount, tiles.sumOf { it.height }, viewportHeight))
             return tiles
         } catch (exception: Exception) {
@@ -614,20 +651,6 @@ class MaterialLongEngine(
             runCatching { frameCapturer.releaseSession() }
             weaveMutex.unlock()
         }
-    }
-
-    /**
-     * Grabs what sits below the band while the capture session is still alive.
-     * Failures are non-fatal: a missing strip is better than losing the whole capture.
-     */
-    private suspend fun captureBottomStrip(): PixelSlice? {
-        val strip = runCatching {
-            frameCapturer.setCaptureSpan(CaptureSpan.BOTTOM_ONLY)
-            frameCapturer.captureFrame()
-        }.onFailure { Log.w(TAG, "Bottom extension unavailable", it) }.getOrNull()
-        Log.i(TAG, "Bottom extension height=${strip?.height ?: -1}")
-        frameCapturer.setCaptureSpan(CaptureSpan.BAND)
-        return strip?.takeIf { it.height > 0 }
     }
 
     fun stop(reason: CaptureCompletion = CaptureCompletion.USER_STOPPED) {
@@ -695,6 +718,7 @@ class MaterialLongEngine(
 
     private suspend fun processFrameStep(
         prevSlice: PixelSlice,
+        readBand: suspend () -> PixelSlice?,
         command: ControlledScrollCommand,
         onMotion: (Int, Int) -> Unit,
         frameIndex: Int,
@@ -727,7 +751,7 @@ class MaterialLongEngine(
         }
 
         _state.value = MaterialLongState.CAPTURING
-        var nextSlice = frameCapturer.captureFrame() ?: run {
+        var nextSlice = readBand() ?: run {
             MaterialLongLogStore.captureEvent("frame unavailable", "frame=$frameIndex reason=${frameCapturer.failureReason}")
             return FrameStepResult.Stop(frameCapturer.failureReason)
         }
@@ -764,7 +788,7 @@ class MaterialLongEngine(
             if (isStopRequested) return if (requestedStopReason == CaptureCompletion.USER_STOPPED)
                 FrameStepResult.Completed() else FrameStepResult.Stop(requestedStopReason)
             frameCapturer.recycleFrame(nextSlice)
-            val replacement = frameCapturer.captureFrame() ?: return FrameStepResult.Stop(frameCapturer.failureReason)
+            val replacement = readBand() ?: return FrameStepResult.Stop(frameCapturer.failureReason)
             if (replacement.width != prevSlice.width || replacement.height != prevSlice.height)
                 return FrameStepResult.Error(CaptureCompletion.ALIGNMENT_FAILED)
             nextSlice = replacement

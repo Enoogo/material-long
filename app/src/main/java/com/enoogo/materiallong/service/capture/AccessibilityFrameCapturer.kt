@@ -32,8 +32,6 @@ class AccessibilityFrameCapturer(
 
     override val contentTopInScreen: Int
         get() = CaptureRegionStore.load(service).top
-    override val contentBottomInScreen: Int
-        get() = CaptureRegionStore.load(service).bottom
     // Leave headroom for the platform screenshot rate limit while dragging.
     override val sampleIntervalMs: Long get() = 370L
 
@@ -46,6 +44,8 @@ class AccessibilityFrameCapturer(
     override fun setCaptureSpan(span: CaptureSpan) { captureSpan = span }
 
     private val spare = AtomicReference<IntArray?>()
+    private val firstTail = AtomicReference<PixelSlice?>()
+    override fun takeSingleScreenTail(): PixelSlice? = firstTail.getAndSet(null)
     @Volatile private var stopped = false
     private var previousRequestMs = 0L
 
@@ -121,13 +121,11 @@ class AccessibilityFrameCapturer(
             val bandBottom = (region?.bottom ?: fullHeight).coerceIn(bandTop + 1, fullHeight)
             // Full-height stitching extends each end once, so the band itself stays clean.
             val top = when (span) {
-                CaptureSpan.TOP_ONLY, CaptureSpan.FIRST, CaptureSpan.FULL -> 0
-                CaptureSpan.BAND -> bandTop
-                CaptureSpan.BOTTOM_ONLY -> bandBottom
+                CaptureSpan.FIRST -> 0
+                CaptureSpan.BAND, CaptureSpan.LAST -> bandTop
             }
             val bottom = when (span) {
-                CaptureSpan.TOP_ONLY -> bandTop
-                CaptureSpan.BOTTOM_ONLY, CaptureSpan.FULL -> CaptureRegionStore.extendedBottom(service, region, fullHeight)
+                CaptureSpan.LAST -> CaptureRegionStore.extendedBottom(service, region, fullHeight)
                 CaptureSpan.BAND, CaptureSpan.FIRST -> bandBottom
             }
             val h = bottom - top
@@ -137,6 +135,14 @@ class AccessibilityFrameCapturer(
                 ?: return ScreenshotAttempt.Failure("copyHardwareBitmap")
             val pixels = spare.getAndSet(null)?.takeIf { it.size == width * h } ?: IntArray(width * h)
             softBitmap.getPixels(pixels, 0, width, left, top, width, h)
+            if (span == CaptureSpan.FIRST) {
+                val rows = CaptureRegionStore.extendedBottom(service, region, fullHeight) - bandBottom
+                firstTail.set(if (rows <= 0) null else {
+                    val tail = IntArray(width * rows)
+                    softBitmap.getPixels(tail, 0, width, left, bandBottom, width, rows)
+                    PixelSlice(tail, width, rows)
+                })
+            }
             ScreenshotAttempt.Image(PixelSlice(pixels, width, h))
         } catch (_: OutOfMemoryError) {
             spare.set(null)
@@ -154,6 +160,7 @@ class AccessibilityFrameCapturer(
 
     override fun releaseSession() {
         spare.set(null)
+        firstTail.set(null)
         captureSpan = CaptureSpan.BAND
     }
 

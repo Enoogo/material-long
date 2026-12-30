@@ -181,7 +181,7 @@ internal class ManualFrameAnalyzer(private val matcher: OverlapMatcher) {
         }
         for (block in features.indices) {
             if (features[block] >= 12 && conflicts[block] >= 4 && conflicts[block] > features[block] * 0.20f) {
-                lastDecisionDetails += " conflict=${startX + block % blocksX * blockWidth},${startY + block / blocksX * blockHeight} ${conflicts[block]}/${features[block]}"
+                if (useMask) lastDecisionDetails += " conflict=${startX + block % blocksX * blockWidth},${startY + block / blocksX * blockHeight} ${conflicts[block]}/${features[block]}"
                 return false
             }
         }

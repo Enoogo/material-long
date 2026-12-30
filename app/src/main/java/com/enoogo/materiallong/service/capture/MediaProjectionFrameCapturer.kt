@@ -57,14 +57,14 @@ class MediaProjectionFrameCapturer(
 
     override val contentTopInScreen: Int
         get() = if (wholeDisplay) CaptureRegionStore.load(context).top else 0
-    override val contentBottomInScreen: Int
-        get() = if (wholeDisplay) CaptureRegionStore.load(context).bottom else Int.MAX_VALUE
 
     override val fullHeightMode: Boolean
         get() = CaptureRegionStore.needsExtension(context)
 
     @Volatile
     private var captureSpan = CaptureSpan.BAND
+    private var firstTail: PixelSlice? = null
+    override fun takeSingleScreenTail(): PixelSlice? = firstTail.also { firstTail = null }
 
     override fun setCaptureSpan(span: CaptureSpan) { captureSpan = span }
 
@@ -277,13 +277,11 @@ class MediaProjectionFrameCapturer(
             val bandTop = (region?.top ?: 0).coerceIn(0, imgHeight - 1)
             val bandBottom = (region?.bottom ?: imgHeight).coerceIn(bandTop + 1, imgHeight)
             val top = when (captureSpan) {
-                CaptureSpan.TOP_ONLY, CaptureSpan.FIRST, CaptureSpan.FULL -> 0
-                CaptureSpan.BAND -> bandTop
-                CaptureSpan.BOTTOM_ONLY -> bandBottom
+                CaptureSpan.FIRST -> 0
+                CaptureSpan.BAND, CaptureSpan.LAST -> bandTop
             }
             val bottom = when (captureSpan) {
-                CaptureSpan.TOP_ONLY -> bandTop
-                CaptureSpan.BOTTOM_ONLY, CaptureSpan.FULL -> CaptureRegionStore.extendedBottom(context, region, imgHeight)
+                CaptureSpan.LAST -> CaptureRegionStore.extendedBottom(context, region, imgHeight)
                 CaptureSpan.BAND, CaptureSpan.FIRST -> bandBottom
             }
             val usableHeight = bottom - top
@@ -291,6 +289,14 @@ class MediaProjectionFrameCapturer(
             val width = right - left
             val cleanPixels = sparePixels.poll()?.takeIf { it.size == width * usableHeight } ?: IntArray(width * usableHeight)
             bmp.getPixels(cleanPixels, 0, width, left, top, width, usableHeight)
+            if (captureSpan == CaptureSpan.FIRST) {
+                val rows = CaptureRegionStore.extendedBottom(context, region, imgHeight) - bandBottom
+                firstTail = if (rows <= 0) null else {
+                    val tail = IntArray(width * rows)
+                    bmp.getPixels(tail, 0, width, left, bandBottom, width, rows)
+                    PixelSlice(tail, width, rows)
+                }
+            }
             return PixelSlice(cleanPixels, width, usableHeight)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to process image buffer", e)
@@ -301,6 +307,7 @@ class MediaProjectionFrameCapturer(
     }
 
     override fun releaseSession() {
+        firstTail = null
         captureSpan = CaptureSpan.BAND
         sparePixels.clear()
         try {

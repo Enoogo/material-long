@@ -6,13 +6,12 @@ import com.enoogo.materiallong.domain.model.CaptureCompletion
 /**
  * Pure Kotlin contract for frame acquisition, decoupled from Android Framework specifics.
  */
-enum class CaptureSpan { BAND, FIRST, TOP_ONLY, BOTTOM_ONLY, FULL }
+enum class CaptureSpan { BAND, FIRST, LAST }
 
 interface FrameCapturer {
     val failureReason: CaptureCompletion get() = CaptureCompletion.PERMISSION_LOST
     /** Y of the first captured row in screen coordinates; non-zero when a region is selected. */
     val contentTopInScreen: Int get() = 0
-    val contentBottomInScreen: Int get() = Int.MAX_VALUE
     val sampleIntervalMs: Long get() = 48L
     /** Allow a single read ahead while the previous image is matched and persisted. */
     val supportsReadAhead: Boolean get() = false
@@ -20,8 +19,10 @@ interface FrameCapturer {
     /** True when the user enabled full-height stitching. */
     val fullHeightMode: Boolean get() = false
 
-    /** Chooses which vertical slice the next frame returns (band or an extension strip). */
+    /** FIRST includes only the rows above the band, LAST only those below it. */
     fun setCaptureSpan(span: CaptureSpan) {}
+    /** Below-band pixels from the same first buffer, only for a one-screen result. */
+    fun takeSingleScreenTail(): PixelSlice? = null
     suspend fun captureFrame(): PixelSlice?
     /** Raw samples may contain controls. They are used for motion/stability only. */
     suspend fun sampleFrame(): FrameSample = captureFrame()?.let(FrameSample::Available)

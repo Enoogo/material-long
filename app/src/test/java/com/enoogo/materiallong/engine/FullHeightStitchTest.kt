@@ -60,19 +60,23 @@ class FullHeightStitchTest {
         override val contentTopInScreen: Int get() = sim.bandTop
         override val fullHeightMode: Boolean get() = sim.fullHeight
         override fun setCaptureSpan(span: CaptureSpan) { this.span = span }
+        override fun takeSingleScreenTail(): PixelSlice? =
+            if (sim.bandBottom == sim.screenHeight) null else captureRows(sim.bandBottom, sim.screenHeight)
 
         override suspend fun captureFrame(): PixelSlice? {
             val top = when (span) {
-                CaptureSpan.BAND -> sim.bandTop
-                CaptureSpan.FIRST, CaptureSpan.TOP_ONLY, CaptureSpan.FULL -> 0
-                CaptureSpan.BOTTOM_ONLY -> sim.bandBottom
+                CaptureSpan.BAND, CaptureSpan.LAST -> sim.bandTop
+                CaptureSpan.FIRST -> 0
             }
             val bottom = when (span) {
                 CaptureSpan.BAND -> sim.bandBottom
                 CaptureSpan.FIRST -> sim.bandBottom
-                CaptureSpan.TOP_ONLY -> sim.bandTop
-                CaptureSpan.BOTTOM_ONLY, CaptureSpan.FULL -> sim.screenHeight
+                CaptureSpan.LAST -> sim.screenHeight
             }
+            return captureRows(top, bottom)
+        }
+
+        private fun captureRows(top: Int, bottom: Int): PixelSlice? {
             if (bottom <= top) return null
             val h = bottom - top
             val pixels = IntArray(sim.width * h)
